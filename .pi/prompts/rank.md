@@ -11,4 +11,5 @@ User arguments: `$@`
    - rank number, score, title — company, location/work mode, stipend, matched skills, apply link, and job id/rank.
    - 8–12 entries unless the user asked for more.
 3. Add a short stats line (total ranked, shortlisted, skipped, top skip reasons incl. unpaid/low/no-stipend internships) and note the files are `data/exports/ranked.md` and `data/exports/ranked.json`.
-4. End with: "Apply with `/apply <url>` (or `/apply <rank>` / `/apply <job-id>`)."
+4. To browse and apply, the user opens the **Jobs** panel in the right-side "+" menu (local.jobs-factory plugin): ranked list, details, Scrape and Apply buttons, no chat tokens.
+5. End with: "Apply with `/apply <url>` (or `/apply <rank>` / `/apply <job-id>`)."

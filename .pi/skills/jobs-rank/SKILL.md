@@ -17,12 +17,11 @@ Writes and updates:
 
 - `data/exports/ranked.md` — readable digest (top 30 full entries)
 - `data/exports/ranked.json` — `shortlist[]` (ordered; `#N` rank used by `/apply N`) + `skipped_sample[]` + stats + `filters`
-- `data/exports/jobs.html` — all-jobs HTML viewer (search/filters/apply links), opened with `bun src/cli.ts dashboard`
 - DB `jobs.score`, `jobs.verdict` (`shortlisted` / `skip`), `jobs.reasons_json`, `jobs.gaps_json`, `jobs.ranked_at`
 
 ## After running
 
-Read `data/exports/ranked.md` and present the top matches concisely: rank, score, title — company, location/mode, **stipend/compensation**, matched skills, apply link, and the id/rank. Give 8–12 entries unless asked for more. Summarize counts (total scraped, shortlisted, skipped) and the top skip reasons. Tell the user they can run `/apply <rank>` or `/apply <url>`.
+Read `data/exports/ranked.md` and present the top matches concisely: rank, score, title — company, location/mode, **stipend/compensation**, matched skills, apply link, and the id/rank. Give 8–12 entries unless asked for more. Summarize counts (total scraped, shortlisted, skipped) and the top skip reasons. Tell the user they can open the **Jobs** panel (right-side + menu → Jobs) to browse the ranked list without chat output, or run `/apply <rank>` / `/apply <url>`.
 
 ## Hard filter first: only PAID internships above ₹20,000/month
 

@@ -1,12 +1,10 @@
 import {
-	browserPageInfo,
-	ensureBrowserPane,
-	evalJson,
-	markBrowserDone,
-	navigateTab,
-	waitForSelector,
+	type BrowserCapture,
+	type BrowserConnector,
+	type BrowserStep,
+	pageCards,
+	throwIfBlocked,
 } from "../lib/browser";
-import { sleep } from "../lib/http";
 import { clean } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
@@ -32,13 +30,6 @@ JSON.stringify(Array.from(document.querySelectorAll('.cardContainer')).map(card 
   };
 }))
 `;
-
-function blockedReason(title: string, url: string, body: string): string | null {
-	const hay = `${title} ${url} ${body}`.toLowerCase();
-	if (/captcha|are you a robot|verify you are human|access denied|just a moment|cloudflare/.test(hay)) return "captcha / bot check";
-	if (/\/login|\/signin|sign in to continue/.test(hay) && !/srp\/results/.test(url)) return "login wall";
-	return null;
-}
 
 function mapCard(card: any, query: string, location: string): RawJob | null {
 	const title = clean(card.title);
@@ -74,45 +65,44 @@ function mapCard(card: any, query: string, location: string): RawJob | null {
 	};
 }
 
-/** Foundit India (ex-Monster) search results via the right-side terminal-browser pane (DOM extraction). */
-export async function scrapeFoundit(source: any): Promise<RawJob[]> {
-	const queries: string[] = source.queries ?? [];
-	const location: string = source.location ?? "Bengaluru";
-	const maxPages = Number(source.max_pages ?? 1);
-	const waitMs = Number(source.wait_ms ?? 2500);
-	const session = await ensureBrowserPane("https://www.foundit.in/");
-	let tabId = session.tabId;
-	const out: RawJob[] = [];
-
-	try {
+/** Foundit India (ex-Monster) search results, rendered in the Pi Roam Browser widget. */
+export const founditBrowser: BrowserConnector = {
+	plan(source): BrowserStep[] {
+		const queries: string[] = source.queries ?? [];
+		const location: string = source.location ?? "Bengaluru";
+		const maxPages = Number(source.max_pages ?? 1);
+		const waitMs = Number(source.wait_ms ?? 2500);
+		const steps: BrowserStep[] = [];
 		for (const query of queries) {
 			for (let page = 1; page <= maxPages; page++) {
 				const url =
 					`https://www.foundit.in/srp/results?query=${encodeURIComponent(query)}&locations=${encodeURIComponent(location)}` +
 					(page > 1 ? `&start=${(page - 1) * 12}` : "");
-				try {
-					tabId = await navigateTab(session.browserKey, tabId, url);
-				} catch (err) {
-					console.error(`  [foundit] navigation failed for "${query}" page ${page}: ${err instanceof Error ? err.message : String(err)}`);
-					break;
-				}
-				const count = await waitForSelector(session.browserKey, tabId, ".cardContainer", waitMs);
-				const info = browserPageInfo(session.browserKey, tabId);
-				const blocked = blockedReason(info.title, info.url, info.body);
-				if (blocked) throw new Error(`Foundit stopped: ${blocked} detected (${info.url || url})`);
-				if (!count) break;
-
-				const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-				if (!Array.isArray(cards) || !cards.length) break;
-				for (const card of cards) {
-					const mapped = mapCard(card, query, location);
-					if (mapped) out.push(mapped);
-				}
-				if (page < maxPages) await sleep(1200);
+				steps.push({
+					url,
+					wait_for: ".cardContainer",
+					wait_ms: waitMs,
+					extract_js: EXTRACT_JS,
+					meta: { query, page, location },
+				});
 			}
 		}
-	} finally {
-		markBrowserDone(session.browserKey);
-	}
-	return out;
-}
+		return steps;
+	},
+	parse(source, capture: BrowserCapture): RawJob[] {
+		const out: RawJob[] = [];
+		const fallbackLocation: string = source.location ?? "Bengaluru";
+		for (const page of capture.pages) {
+			throwIfBlocked("Foundit", page);
+			const query = String(page.meta?.query ?? "");
+			const location = String(page.meta?.location ?? fallbackLocation);
+			for (const card of pageCards(page)) {
+				const mapped = mapCard(card, query, location);
+				if (mapped) out.push(mapped);
+			}
+		}
+		return out;
+	},
+};
+
+export const EXTRACT_FOUNDIT_JS = EXTRACT_JS;

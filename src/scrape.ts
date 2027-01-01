@@ -1,24 +1,18 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { browserConnector, BROWSER_CONNECTORS } from "./browser-sources";
 import { scrapeApplynest } from "./connectors/applynest";
 import { scrapeAts } from "./connectors/ats";
-import { scrapeFoundit } from "./connectors/foundit";
 import { scrapeFreshersworld } from "./connectors/freshersworld";
-import { scrapeIndeed } from "./connectors/indeed";
-import { scrapeInstahyre } from "./connectors/instahyre";
 import { scrapeInternshala } from "./connectors/internshala";
-import { scrapeLinkedin } from "./connectors/linkedin";
-import { scrapeNaukri } from "./connectors/naukri";
 import { scrapeRemotive } from "./connectors/remotive";
 import { scrapeRemoteOk } from "./connectors/remoteok";
-import { scrapeStartupJobs } from "./connectors/startupjobs";
 import { scrapeUnstop } from "./connectors/unstop";
 import { scrapeWellfound } from "./connectors/wellfound";
-import { scrapeYc } from "./connectors/yc";
+import { type BrowserStep, normalizeCapture as normalize } from "./lib/browser";
 import { loadSourcesConfig } from "./lib/config";
 import { ensureDataDirs, finishRun, openDb, startRun, upsertJobs } from "./lib/db";
 import { EXPORT_DIR, RAW_DIR } from "./lib/paths";
-import { writeJobsHtml } from "./html";
 import type { RawJob, RunStats } from "./lib/types";
 
 const CONNECTORS: Record<string, (source: any) => Promise<RawJob[]>> = {
@@ -30,17 +24,11 @@ const CONNECTORS: Record<string, (source: any) => Promise<RawJob[]>> = {
 	remoteok: scrapeRemoteOk,
 	remotive: scrapeRemotive,
 	wellfound: scrapeWellfound,
-	// These share the single right-side terminal-browser pane, so they run one after another.
-	naukri: scrapeNaukri,
-	indeed: scrapeIndeed,
-	foundit: scrapeFoundit,
-	yc: scrapeYc,
-	instahyre: scrapeInstahyre,
-	startupjobs: scrapeStartupJobs,
-	linkedin: scrapeLinkedin,
 };
 
-const BROWSER_CONNECTORS = new Set(["naukri", "indeed", "foundit", "yc", "instahyre", "startupjobs", "linkedin"]);
+/** Sources fetched by the CLI over HTTP(S). Browser sources live in BROWSER_CONNECTORS (agent-driven). */
+export const HTTP_CONNECTORS = CONNECTORS;
+export { BROWSER_CONNECTORS };
 
 export interface ScrapeOptions {
 	sources?: string[];
@@ -51,6 +39,8 @@ export interface ScrapeResult {
 	stamp: string;
 	rawDir: string;
 	stats: RunStats[];
+	/** Selected browser-rendered sources that were not fetched (the agent drives them via the Browser widget). */
+	browserPending: string[];
 }
 
 function matchesSelector(source: any, selectors: string[]): boolean {
@@ -63,15 +53,31 @@ function matchesSelector(source: any, selectors: string[]): boolean {
 	);
 }
 
+function stampNow(): string {
+	return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+}
+
+function persistJobs(
+	db: ReturnType<typeof openDb>,
+	rawDir: string,
+	sourceCfg: any,
+	jobs: RawJob[],
+): void {
+	if (jobs.length) {
+		const file = path.join(rawDir, `${sourceCfg.id}.jsonl`);
+		writeFileSync(file, jobs.map((j) => JSON.stringify(j.raw ?? j)).join("\n") + "\n");
+	}
+}
+
 export async function runScrape(opts: ScrapeOptions = {}): Promise<ScrapeResult> {
 	ensureDataDirs();
 	const cfg = loadSourcesConfig();
-	let selected = (cfg.sources as any[]).filter((s) => s.enabled && CONNECTORS[s.connector]);
+	let selected = (cfg.sources as any[]).filter((s) => s.enabled && (CONNECTORS[s.connector] || BROWSER_CONNECTORS[s.connector]));
 	if (opts.sources?.length) selected = selected.filter((s) => matchesSelector(s, opts.sources!));
-	if (opts.skipBrowser) selected = selected.filter((s) => !BROWSER_CONNECTORS.has(s.connector));
+	const httpSources = selected.filter((s) => CONNECTORS[s.connector]);
+	const browserSources = opts.skipBrowser ? [] : selected.filter((s) => BROWSER_CONNECTORS[s.connector]);
 
-	const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-	const rawDir = path.join(RAW_DIR, stamp);
+	const rawDir = path.join(RAW_DIR, stampNow());
 	mkdirSync(rawDir, { recursive: true });
 	const db = openDb();
 
@@ -80,12 +86,7 @@ export async function runScrape(opts: ScrapeOptions = {}): Promise<ScrapeResult>
 		const started = Date.now();
 		try {
 			const jobs = await CONNECTORS[sourceCfg.connector](sourceCfg);
-			if (jobs.length) {
-				writeFileSync(
-					path.join(rawDir, `${sourceCfg.id}.jsonl`),
-					jobs.map((j) => JSON.stringify(j.raw ?? j)).join("\n") + "\n",
-				);
-			}
+			persistJobs(db, rawDir, sourceCfg, jobs);
 			const { inserted, updated } = upsertJobs(db, jobs);
 			const stats: RunStats = {
 				source: sourceCfg.id,
@@ -113,34 +114,27 @@ export async function runScrape(opts: ScrapeOptions = {}): Promise<ScrapeResult>
 		}
 	}
 
-	// HTTP connectors in parallel; browser connectors serialized (one shared browser pane).
-	const httpSources = selected.filter((s) => !BROWSER_CONNECTORS.has(s.connector));
-	const browserSources = selected.filter((s) => BROWSER_CONNECTORS.has(s.connector));
-
-	const httpStats = await Promise.all(httpSources.map(runOne));
-	const browserStats: RunStats[] = [];
-	for (const sourceCfg of browserSources) {
-		browserStats.push(await runOne(sourceCfg));
-	}
-
-	const stats = [...httpStats, ...browserStats].sort((a, b) => a.source.localeCompare(b.source));
+	const stats = (await Promise.all(httpSources.map(runOne))).sort((a, b) => a.source.localeCompare(b.source));
 
 	mkdirSync(EXPORT_DIR, { recursive: true });
 	writeFileSync(
 		path.join(EXPORT_DIR, "last-scrape.json"),
-		JSON.stringify({ generated_at: new Date().toISOString(), raw_dir: rawDir, stats }, null, 2),
+		JSON.stringify(
+			{
+				generated_at: new Date().toISOString(),
+				raw_dir: rawDir,
+				stats,
+				browser_pending: browserSources.map((s) => s.id),
+			},
+			null,
+			2,
+		),
 	);
-	try {
-		writeJobsHtml();
-	} catch {
-		// dashboard regeneration is best-effort
-	}
-
-	return { stamp, rawDir, stats };
+	return { stamp: "", rawDir, stats, browserPending: browserSources.map((s) => s.id) };
 }
 
 export function printScrapeSummary(result: ScrapeResult): void {
-	console.log("\nScrape summary");
+	console.log("\nScrape summary (HTTP sources)");
 	console.log("─".repeat(74));
 	console.log(
 		`${"source".padEnd(22)} ${"status".padEnd(8)} ${"fetched".padStart(7)} ${"new".padStart(6)} ${"updated".padStart(7)} ${"ms".padStart(7)}`,
@@ -151,6 +145,99 @@ export function printScrapeSummary(result: ScrapeResult): void {
 		);
 		if (s.error) console.log(`  ! ${s.error}`);
 	}
+	if (result.browserPending.length) {
+		console.log(`\nBrowser sources waiting for the Browser widget: ${result.browserPending.join(", ")}`);
+		console.log("Run the jobs-scrape skill to collect them with the Browser tools, then `bun src/cli.ts ingest`.");
+	}
 	console.log(`\nRaw data: ${result.rawDir}`);
 	console.log("Next: bun src/cli.ts rank");
+}
+
+export interface BrowserPlanSource {
+	id: string;
+	name: string;
+	connector: string;
+	steps: BrowserStep[];
+}
+
+/** The pages the agent should visit for each selected browser source (URLs, waits, extraction JS). */
+export function browserPlan(selectors?: string[]): { sources: BrowserPlanSource[] } {
+	const cfg = loadSourcesConfig();
+	let selected = (cfg.sources as any[]).filter(
+		(s) => s.enabled && BROWSER_CONNECTORS[s.connector] && (s.id ? true : false),
+	);
+	if (selectors?.length) {
+		selected = selected.filter((s) => matchesSelector(s, selectors!));
+	}
+	const sources = selected.map((s) => {
+		const connector = browserConnector(s.connector)!;
+		return { id: s.id, name: s.name, connector: s.connector, steps: connector.plan(s) };
+	});
+	return { sources };
+}
+
+export interface IngestResult {
+	stats: RunStats;
+	raw_dir: string;
+	jobs: number;
+}
+
+/**
+ * Ingest a browser capture file collected by the agent through the Pi Roam Browser widget.
+ * `capture` is the parsed JSON ({ pages: [...] } or an array of pages).
+ */
+export function ingestBrowserCapture(sourceId: string, capture: unknown): IngestResult {
+	ensureDataDirs();
+	const cfg = loadSourcesConfig();
+	const sourceCfg = (cfg.sources as any[]).find((s) => s.id === sourceId || s.connector === sourceId);
+	if (!sourceCfg) throw new Error(`Unknown source "${sourceId}". See config/sources.json.`);
+	const connector = BROWSER_CONNECTORS[sourceCfg.connector];
+	if (!connector) {
+		throw new Error(`Source "${sourceCfg.id}" is not a browser source (connector ${sourceCfg.connector}).`);
+	}
+
+	const normalized = normalize(capture);
+	const db = openDb();
+	const runId = startRun(db, sourceCfg.id);
+	const started = Date.now();
+	try {
+		const jobs = connector.parse(sourceCfg, normalized);
+		const rawDir = path.join(RAW_DIR, stampNow());
+		mkdirSync(rawDir, { recursive: true });
+		persistJobs(db, rawDir, sourceCfg, jobs);
+		const { inserted, updated } = upsertJobs(db, jobs);
+		const stats: RunStats = {
+			source: sourceCfg.id,
+			status: "ok",
+			fetched: jobs.length,
+			inserted,
+			updated,
+			duration_ms: Date.now() - started,
+		};
+		finishRun(db, runId, stats);
+		return { stats, raw_dir: rawDir, jobs: jobs.length };
+	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err);
+		const stats: RunStats = {
+			source: sourceCfg.id,
+			status: "error",
+			fetched: 0,
+			inserted: 0,
+			updated: 0,
+			error: message,
+			duration_ms: Date.now() - started,
+		};
+		finishRun(db, runId, stats);
+		throw new Error(message);
+	}
+}
+
+export function readCaptureFile(file: string): unknown {
+	const abs = path.isAbsolute(file) ? file : path.resolve(process.cwd(), file);
+	if (!existsSync(abs)) throw new Error(`Capture file not found: ${abs}`);
+	try {
+		return JSON.parse(readFileSync(abs, "utf8"));
+	} catch (err) {
+		throw new Error(`Capture file is not valid JSON (${abs}): ${err instanceof Error ? err.message : String(err)}`);
+	}
 }

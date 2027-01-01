@@ -1,87 +1,106 @@
 ---
 name: jobs-apply
-description: Apply to the exact job link (or ranked job) the user gives through the right-side terminal-browser pane — opens the page, builds a tailored resume packet from the page JD, fills and submits the application, logs in via .env credentials when needed, and records it. Use when asked to apply, run /apply, or fill a job application.
+description: Apply to the exact job link (or ranked job) the user gives, or the job whose Apply button was clicked in the Jobs Factory panel, through the Pi Roam Browser panel (forktheseguys__browser__tools__*): one new Browser tab per job, a server-built resume packet, the page autofill script, then only the fields that need judgment — asking the person for login/OTP/email verification. Use when asked to apply, run /apply, or fill a job application.
 ---
 
 # Jobs Apply skill
 
-Apply to **one job at a time** through the **terminal-browser pane on the right side of this Rex pane**. The user says "apply to this link" → apply to exactly that link. Never write outside the `Jobs/` root (except browser-managed state).
+Apply to **one job at a time** through the **Pi Roam Browser panel on the right side of the chat** (plugin `forktheseguys.browser`, tools `forktheseguys__browser__tools__*`). The user says "apply to this link" → apply to exactly that link. Never write outside the `Jobs/` root.
 
-## Step 1 — Prepare (opens browser + builds packet)
+No `terminal-browser`, no `rex`. Keep token use small: use the server-built packet, the autofill script and one code-mode call per step; do not paste page HTML or long listings into chat.
 
-```bash
-bun src/cli.ts apply <link-or-rank-or-job-id>
-# Usually the user gives a link:
-#   bun src/cli.ts apply "https://company.com/careers/job/123"
-# Or from /rank:
-#   bun src/cli.ts apply 3          (rank number from data/exports/ranked.json shortlist)
-#   bun src/cli.ts apply ae5821ef72bb
-```
-
-This prints human text plus a `---JSON---` block. Keep from the JSON:
-
-- `job.id`, `job.title`, `job.company`, `job.apply_url`
-- `browser.key`, `browser.tab` (terminal-browser selectors)
-- `packet_dir`, `resume_pdf`, `jd_file`
-
-What it does: opens the URL in the dedicated right-side browser tab; for a bare link it records the job and reads the page's visible text as the job description; creates `data/exports/applications/<job-id>/` with `jd.txt`, a job-tailored `resume.pdf` (via `resume/tailor.ts`), and `context.json`; marks it `prepared`.
-
-If no browser pane exists, it creates one on the right with `rex split --split=right ... terminal-browser open <url>`.
-
-## Step 2 — Inspect the page
+## Step 1 — Resolve and check the job
 
 ```bash
-terminal-browser action --browser <KEY> --tab <TAB> -- snapshot
+bun src/cli.ts resolve "<url-or-rank-or-id>"
 ```
 
-- If **login** is required: ask the user to log in directly in the browser pane on the right (they type their own credentials there — never ask for passwords in chat, never read `.env` into the conversation). Wait until they confirm or until the login wall disappears (re-check with `get url` / `eval "document.body.innerText"`), then `snapshot` again. The terminal-browser session persists across `/apply` runs, so the user only logs in once per site (Naukri, Indeed, LinkedIn, Wellfound, etc.).
-  - Optional helper: `bun src/cli.ts login <naukri|linkedin|unstop|internshala>` can automate the login from `Jobs/.env`; never print those values. Manual login in the pane is the default when `.env` is not filled.
-- If **captcha / OTP / 2FA / security check**: stop and ask the user to complete it in the pane. Never bypass or automate it.
-- If loading: `terminal-browser action --browser <KEY> --tab <TAB> -- wait 2000` then re-snapshot.
+Prints JSON: `{ ok, url, job: { id, title, company, status, ... }, has_description, packet_dir }`.
 
-## Step 3 — Fill the form
+- If `job.status === "closed"` → it was already marked closed/removed. Stop: tell the user it's closed and pick another job.
+- A bare URL becomes a manual job record.
+- When the Apply button in the Jobs Factory panel sent you here, the packet is normally **already built** by the panel (`data/exports/applications/<job-id>/resume.pdf` exists) — skip straight to opening the page.
 
-Use only truthful data from `config/profile.json` and `resume/master.json`:
-name Yashwanth T · email tyashwanth991@gmail.com · phone +91 63614 82404 · Bengaluru, India · LinkedIn https://linkedin.com/in/Yashwantht · GitHub https://github.com/YashwanthTT · CMR University, B.Tech CSE 2024–2028, CGPA 8.36/10 · Full Stack Developer Intern at Igris Lab Jun–Aug 2026 · skills (Python, TypeScript, JavaScript, Go, React, Node, Express, REST APIs, AWS, Docker, Kubernetes, Terraform, CI/CD, PostgreSQL, MongoDB, Redis, LLM APIs, AI agents, …) · projects · availability: Summer 2027 internships.
+## Step 2 — Open a NEW Browser tab for this job
 
-Useful commands (prefix always: `terminal-browser action --browser <KEY> --tab <TAB> --`):
+**One Browser tab per job** so the user can see each application separately in the Browser panel. Always `new`; never reuse or close other tabs.
 
-```bash
-snapshot                        # accessibility tree with [ref=e12]
-click @e12                      # click ref or CSS selector
-fill @e12 "text"                # replace field content
-type @e12 "text"                # type into field
-select @e12 "Option text"       # dropdown
-check @e12                      # checkbox
-upload "input[type=file]" "/abs/path/resume.pdf"   # use packet resume_pdf
-press Enter
-eval "document.body.innerText"  # inspect if snapshot is unclear
-get url                         # current URL
+```js
+// code mode — replace URL with the resolved apply URL
+const URL = "https://...";
+const B = (name, args) => tools[`forktheseguys__browser__tools__${name}`](args);
+await B("new", { url: URL });
+const page = JSON.parse(await B("evaluate", { script: `(async () => {
+  const deadline = Date.now() + 15000;
+  while (document.readyState !== "complete" && Date.now() < deadline) await new Promise(r => setTimeout(r, 250));
+  await new Promise(r => setTimeout(r, 2000));
+  return JSON.stringify({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : "").slice(0, 4000) });
+})()` }));
+text(page.title + " — " + page.url + " — " + page.text.length + " chars");
 ```
 
-Rules:
+Decide from `page.url`, `page.title` and the start of `page.text`:
 
-- Upload the packet's **`resume_pdf`** (tailored per job), not the master.
-- Expected stipend → "As per company standards" unless the user gave a preference. "How did you hear about us?" → truthful (the link/board you used).
-- **Never invent** experience, degrees, addresses or commitments. For substantive essay questions, write a short honest answer grounded in the resume or ask the user.
-- If a required field is ambiguous/unfillable truthfully, stop and ask the user with the exact field label.
+- **Closed / removed posting** — the page says the job doesn't exist / is no longer available / position closed / not found, or returns a 404. Do:
+  ```bash
+  bun src/cli.ts close <job-id> --reason "posting removed / page not found"
+  ```
+  Then stop and tell the user it was removed and hidden from the Jobs panel. This is not a failure to retry.
+- **Login needed** — stop and ask the user to sign in directly in the **Browser panel on the right** (they type credentials there; never ask for passwords in chat, never read `.env` into the conversation). Wait for them to confirm / hand back, then re-read the page. Browser sign-ins persist per project.
+- **Captcha / OTP / 2FA / security check** — stop and ask the user to complete it in the panel. Never bypass or automate it.
+- **Normal application page** — continue.
 
-## Step 4 — Review, submit, verify, record
+## Step 3 — The resume packet
 
-1. Final `snapshot`: required fields filled, correct resume attached, no validation errors.
-2. Submit (`click` Submit/Apply). The user explicitly invoked `/apply` for this job, so submitting this application is authorized. Still stop for login/captcha/OTP/payment/assessment.
-3. Wait ~2s; confirm success ("Application submitted", "Thank you", confirmation URL/email). Fix validation errors once; otherwise stop and report.
+- If the panel already built it (message says "Packet is ready", or `data/exports/applications/<job-id>/resume.pdf` exists), just note `resume_rel_path = data/exports/applications/<job-id>/resume.pdf`.
+- Otherwise, read the page snapshot into `.state/apply-page.json` (`{ url, title, text }` from the page evaluate above) and run:
+  ```bash
+  bun src/cli.ts apply "<url-or-rank-or-id>" --page-file .state/apply-page.json
+  ```
+  It returns `job`, `page`, `packet_dir`, `resume_pdf`, `resume_rel_path`, `jd_file`.
+
+## Step 4 — Autofill the form, then fill only what is left
+
+Run the page-side autofill helper in **code mode** (it fills every recognisable field from `config/profile.json` + `resume/master.json`; the script is passed straight to `evaluate`, so the profile data never enters chat):
+
+```js
+const root = "/Users/yashwanth/Developer/Portfolio/Jobs";
+const script = (await tools.bash({ command: `cd ${root} && bun src/cli.ts autofill-script` })).output;
+const summary = JSON.parse(await tools.forktheseguys__browser__tools__evaluate({ script }));
+text(JSON.stringify(summary, null, 2));
+```
+
+It answers:
+- `filled` — what it filled (name, email, phone, location, LinkedIn, GitHub, college, degree, grad/start year, CGPA, current role, skills, …)
+- `fileInputs` — selectors/labels of file fields (upload the resume there)
+- `required_unfilled` — required fields still empty (selector/name/id/label/type)
+- `unknown_selects` — dropdowns it could not answer from the profile (label, required, first options, selector)
+
+Next:
+1. **Upload the resume** into the resume/CV file field with the Browser `upload` tool using the packet's **project-relative** path:
+   `forktheseguys__browser__tools__upload({ selector: "<from fileInputs>", path: "data/exports/applications/<job-id>/resume.pdf" })`.
+2. Fill remaining `required_unfilled` fields truthfully with `fill` / `click` (radio) / `key` / `select` from the summary; re-run the autofill script or a small `evaluate` after multi-step forms (Next / Continue) — each new step may add fields.
+3. Answer `unknown_selects` only when the answer is clear (e.g. graduation year 2028, degree B.Tech); otherwise ask the user.
+4. Use only truthful data: name Yashwanth T · email tyashwanth991@gmail.com · phone +91 63614 82404 · Bengaluru, India · LinkedIn https://linkedin.com/in/Yashwantht · GitHub https://github.com/YashwanthTT · CMR University, B.Tech in Computer Science & Engineering 2024–2028, CGPA 8.36/10 · Full Stack Developer Intern at Igris Lab Jun–Aug 2026 · availability: Summer 2027 internships; full-time from 2028.
+5. Stop and ask the user (in chat) when you need: login, OTP, email verification, a captcha/security check, a substantive essay, an ambiguous required question, payment/assessment, or a field you truly cannot answer.
+
+Useful Browser tools: `read` (accessibility tree), `evaluate` (inspect/fill by JS), `screenshot` (image), `fill`, `type`, `key`, `click`, `scroll`, `upload`, `tabs`, `select`, `diagnostics`.
+
+## Step 5 — Review, submit, verify, record
+
+1. Re-read the page / screenshot: required fields filled, correct resume attached, no validation errors.
+2. Submit (click Submit/Apply). The user invoked `/apply` or pressed **Apply** in the Jobs panel for this job, so submitting this application is authorized. Still stop for login/captcha/OTP/payment/assessment.
+3. Wait in-page and verify success ("Application submitted", "Thank you", confirmation URL/email). Fix validation errors once; otherwise stop and report.
 4. Record:
    ```bash
    bun src/cli.ts record <job-id> --confirmation "<confirmation text or URL>" --notes "<next steps>"
    ```
-5. `terminal-browser action done` (clears the agent indicator); report company, role, confirmation, follow-ups, packet path. Do **not** close the browser pane.
+5. Report briefly: company, role, confirmation, follow-ups, packet path. Leave the job's Browser tab open (one tab per job); do not close the panel or other tabs.
 
 ## Guardrails
 
-- One application per invoked link/job. Never batch-submit jobs the user did not ask for in `/apply`.
-- `.env` credentials (optional): only via `bun src/cli.ts login <site>`; known domains only (naukri.com, linkedin.com, unstop.com, internshala.com); never print/log/share them; never send them anywhere else.
-- The user logs in manually in the right-side browser pane on job sites; the session persists. Never ask for passwords in chat.
-- Stop conditions: captcha, OTP/2FA, login wall that `login` cannot finish, assessment/coding test, payment, custom essay needing judgment, ambiguous required questions, duplicate-application warnings, account/credit-card fields.
+- One application per invoked link/job. Never batch-submit jobs the user did not ask for.
+- Sign-ins happen in the Browser panel (persistent per project). `.env` is only an optional credential reminder; never print/log/share secrets, never send them anywhere else, never paste credentials into chat.
+- Stop conditions: captcha, OTP/2FA, login wall the user cannot finish, assessment/coding test, payment, custom essay needing judgment, ambiguous required questions, duplicate-application warnings, account/credit-card fields.
 - Never enter false info or fake documents; never modify `config/allowlist.json` or enable auto-submit without the user asking.
-- Record every submission via `bun src/cli.ts record` (updates `jobs.status` to `applied` and `applications`).
+- A closed/removed posting is marked with `bun src/cli.ts close <id> --reason "..."` so it disappears from the Jobs panel; record every actual submission via `bun src/cli.ts record`.

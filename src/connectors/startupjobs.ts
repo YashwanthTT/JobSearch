@@ -1,12 +1,10 @@
 import {
-	browserPageInfo,
-	ensureBrowserPane,
-	evalJson,
-	markBrowserDone,
-	navigateTab,
-	waitForSelector,
+	type BrowserCapture,
+	type BrowserConnector,
+	type BrowserStep,
+	pageCards,
+	throwIfBlocked,
 } from "../lib/browser";
-import { sleep } from "../lib/http";
 import { clean } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
@@ -34,67 +32,64 @@ function postedFromText(text: string): string | null {
 	return m ? m[1] : null;
 }
 
-/** startup.jobs — internship listings (browser DOM extraction, right-side terminal-browser pane). */
-export async function scrapeStartupJobs(source: any): Promise<RawJob[]> {
-	const baseUrl: string = source.url ?? "https://startup.jobs/internships";
-	const maxPages = Number(source.max_pages ?? 3);
-	const waitMs = Number(source.wait_ms ?? 2500);
-	const session = await ensureBrowserPane(baseUrl);
-	let tabId = session.tabId;
-	const out: RawJob[] = [];
-	const seen = new Set<string>();
-
-	try {
-		for (let page = 1; page <= maxPages; page++) {
-			const url =
-				page === 1 ? baseUrl : `https://startup.jobs/internships?c=internship&page=${page}`;
-			try {
-				tabId = await navigateTab(session.browserKey, tabId, url);
-			} catch (err) {
-				console.error(`  [startupjobs] navigation failed page ${page}: ${err instanceof Error ? err.message : String(err)}`);
-				break;
-			}
-			const count = await waitForSelector(session.browserKey, tabId, "[data-post-id]", waitMs);
-			const info = browserPageInfo(session.browserKey, tabId);
-			if (/captcha|just a moment|access denied|cloudflare/i.test(`${info.title} ${info.body}`)) {
-				throw new Error(`startup.jobs stopped: bot check detected (${info.url || url})`);
-			}
-			if (!count) break;
-			const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-			if (!Array.isArray(cards) || !cards.length) break;
-			let fresh = 0;
-			for (const card of cards) {
-				const title = clean(card.title);
-				const urlPath = clean(card.url);
-				if (!title || !urlPath || seen.has(urlPath)) continue;
-				seen.add(urlPath);
-				fresh++;
-				const location = clean(card.location);
-				const text = clean(card.text);
-				const isRemote = /remote|work from home|wfh/i.test(`${location} ${text}`);
-				out.push({
-					source: "startupjobs",
-					source_id: clean(card.id) || null,
-					source_url: `https://startup.jobs${urlPath}`,
-					apply_url: `https://startup.jobs${urlPath}`,
-					company: clean(card.company) || null,
-					title,
-					category: "internship",
-					employment_type: "Internship",
-					location: location || null,
-					work_mode: isRemote ? "Remote" : null,
-					skills: [],
-					compensation: null,
-					posted_date: postedFromText(text),
-					description: text,
-					raw: card,
-				});
-			}
-			if (!fresh) break;
-			if (page < maxPages) await sleep(1200);
-		}
-	} finally {
-		markBrowserDone(session.browserKey);
-	}
-	return out;
+function mapStartupJobCard(card: any, seen: Set<string>): RawJob | null {
+	const title = clean(card.title);
+	const urlPath = clean(card.url);
+	if (!title || !urlPath || seen.has(urlPath)) return null;
+	seen.add(urlPath);
+	const location = clean(card.location);
+	const text = clean(card.text);
+	const isRemote = /remote|work from home|wfh/i.test(`${location} ${text}`);
+	return {
+		source: "startupjobs",
+		source_id: clean(card.id) || null,
+		source_url: `https://startup.jobs${urlPath}`,
+		apply_url: `https://startup.jobs${urlPath}`,
+		company: clean(card.company) || null,
+		title,
+		category: "internship",
+		employment_type: "Internship",
+		location: location || null,
+		work_mode: isRemote ? "Remote" : null,
+		skills: [],
+		compensation: null,
+		posted_date: postedFromText(text),
+		description: text,
+		raw: card,
+	};
 }
+
+/** startup.jobs — internship listings (DOM extraction, Pi Roam Browser widget). */
+export const startupjobsBrowser: BrowserConnector = {
+	plan(source): BrowserStep[] {
+		const baseUrl: string = source.url ?? "https://startup.jobs/internships";
+		const maxPages = Number(source.max_pages ?? 3);
+		const waitMs = Number(source.wait_ms ?? 2500);
+		const steps: BrowserStep[] = [];
+		for (let page = 1; page <= maxPages; page++) {
+			const url = page === 1 ? baseUrl : `https://startup.jobs/internships?c=internship&page=${page}`;
+			steps.push({
+				url,
+				wait_for: "[data-post-id]",
+				wait_ms: waitMs,
+				extract_js: EXTRACT_JS,
+				meta: { page },
+			});
+		}
+		return steps;
+	},
+	parse(_source, capture: BrowserCapture): RawJob[] {
+		const out: RawJob[] = [];
+		const seen = new Set<string>();
+		for (const page of capture.pages) {
+			throwIfBlocked("startup.jobs", page);
+			for (const card of pageCards(page)) {
+				const mapped = mapStartupJobCard(card, seen);
+				if (mapped) out.push(mapped);
+			}
+		}
+		return out;
+	},
+};
+
+export const EXTRACT_STARTUPJOBS_JS = EXTRACT_JS;

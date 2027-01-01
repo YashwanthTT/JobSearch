@@ -1,16 +1,16 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { prepareApplication, recordApplication } from "./apply";
-import { listBrowsers, ensureBrowserPane, navigateTab, currentTabInfo } from "./lib/browser";
+import { closeJob, prepareApplication, recordApplication, resolveTarget } from "./apply";
+import { autofillScript } from "./autofill";
 import { loadCompanies, loadProfile, loadScoring, loadSourcesConfig } from "./lib/config";
 import { openDb } from "./lib/db";
 import { ENV_FILE } from "./lib/env";
-import { CONFIG_DIR, DATA_DIR, ROOT } from "./lib/paths";
-import { writeJobsHtml } from "./html";
+import { DATA_DIR, EXPORT_DIR, ROOT, STATE_DIR } from "./lib/paths";
 import { credentialStatus, loginSite, SITE_LOGINS } from "./login";
 import { printRankSummary, rankJobs } from "./rank";
-import { printScrapeSummary, runScrape } from "./scrape";
+import { browserPlan, ingestBrowserCapture, printScrapeSummary, readCaptureFile, runScrape } from "./scrape";
+import { widgetJobDetail, widgetRefresh, widgetSnapshot } from "./widget";
 
 interface ParsedArgs {
 	positional: string[];
@@ -54,37 +54,51 @@ function flagString(value: string | boolean | string[] | undefined): string | un
 function usage(): void {
 	console.log(`jobs factory CLI — run from ${ROOT}
 
-  bun src/cli.ts scrape [--source applynest,ats_greenhouse,internshala,unstop,naukri] [--no-browser]
-      Scrape enabled job sources, save raw JSONL to data/raw/<timestamp>/ and upsert into data/jobs.db.
+  bun src/cli.ts scrape [--source applynest,ats_greenhouse,internshala,unstop] [--no-browser]
+      Scrape enabled HTTP(S) job sources, save raw JSONL to data/raw/<timestamp>/ and upsert into data/jobs.db.
+      Browser-rendered sources (naukri, indeed, foundit, yc, instahyre, startupjobs, linkedin) are left for the
+      Pi Roam Browser widget: the agent runs the jobs-scrape skill, then feeds the capture to 'ingest'.
+
+  bun src/cli.ts browser-plan [--source id]
+      Print JSON: the pages the agent should open in the Pi Roam Browser panel for the selected browser sources,
+      with the CSS selector to wait for and the JS expression that extracts the cards.
+
+  bun src/cli.ts ingest --source <id> --file <capture.json>
+      Ingest a capture collected through the Pi Roam Browser widget ({ pages: [{ url, title, blocked, cards, meta }] })
+      into data/raw/<timestamp>/<source>.jsonl + data/jobs.db.
 
   bun src/cli.ts rank [--top 10]
       Score & rank paid internships (> ₹20,000/month) against config/profile.json + resume/master.json.
       Writes data/exports/ranked.md and data/exports/ranked.json.
 
-  bun src/cli.ts apply <rank|id|url>
-      Open the right-side terminal-browser pane on the apply URL (or any link you give),
-      build the application packet (jd.txt + tailored resume.pdf), mark prepared, and print
-      browser key/tab + instructions.
+  bun src/cli.ts resolve <rank|id|url>
+      Resolve a job to its record and the URL to open in the Pi Roam Browser panel (JSON).
 
-  bun src/cli.ts dashboard [--no-open]
-      Generate data/exports/jobs.html (all jobs viewer with search/filters) and open it in the
-      right-side terminal-browser pane unless --no-open is passed.
+  bun src/cli.ts apply <rank|id|url> [--page-file <page.json>]
+      Build the application packet (jd.txt + tailored resume.pdf) for the job. Pass the page snapshot the agent
+      read from the Browser widget ({ url, title, text }) with --page-file so the JD and title come from the page.
+
+  bun src/cli.ts widget-data | widget-job <id> | widget-refresh | autofill-script
+      JSON for the Jobs Factory plugin panel: compact ranked jobs, one job's full details, or an HTTP scrape + rank.
 
   bun src/cli.ts login <naukri|linkedin|unstop|internshala|url>
-      Log in to a supported job portal using credentials from Jobs/.env. Never prints secrets;
-      known domains only; stops on captcha/OTP; deletes the transient browser auth profile.
+      Print the login URL and whether Jobs/.env has credentials (never prints secrets). Sign in inside the
+      Pi Roam Browser panel on the right — its session persists per project.
 
   bun src/cli.ts record <rank|id> [--confirmation "..."] [--notes "..."] [--status applied]
       Mark the application as submitted and store the confirmation.
 
-  bun src/cli.ts browser-open [url]
-      Ensure the right-side terminal-browser pane exists and open/print its browser key + tab.
+  bun src/cli.ts close <rank|id|url> [--reason "..."]
+      Mark a job closed/removed (page 404, posting taken down): hidden from the Jobs panel and skipped by ranking.
+
+  bun src/cli.ts autofill-script
+      Print the page-side autofill script (profile + resume baked in) to evaluate in the Browser panel.
 
   bun src/cli.ts sources [--write-doc]
       Show the source registry (websites + fetch methods); --write-doc regenerates docs/SOURCES.md.
 
   bun src/cli.ts doctor
-      Validate config, DB, resume files and browser pane.
+      Validate config, DB, resume files, .env guardrails and browser capture state.
 `);
 }
 
@@ -95,33 +109,102 @@ async function cmdScrape(args: ParsedArgs): Promise<void> {
 	printScrapeSummary(result);
 }
 
+async function cmdBrowserPlan(args: ParsedArgs): Promise<void> {
+	const sources = flagList(args.flags.source);
+	console.log(JSON.stringify(browserPlan(sources.length ? sources : undefined), null, 2));
+}
+
+async function cmdIngest(args: ParsedArgs): Promise<void> {
+	const source = flagString(args.flags.source) ?? args.positional[0];
+	const file = flagString(args.flags.file) ?? args.positional[1];
+	if (!source || !file) {
+		console.error("Usage: bun src/cli.ts ingest --source <id> --file <capture.json>");
+		process.exit(1);
+	}
+	const capture = readCaptureFile(file);
+	const result = ingestBrowserCapture(source, capture);
+	console.log("\nIngest summary");
+	console.log("─".repeat(74));
+	console.log(
+		`${"source".padEnd(22)} ${"status".padEnd(8)} ${"fetched".padStart(7)} ${"new".padStart(6)} ${"updated".padStart(7)} ${"ms".padStart(7)}`,
+	);
+	const s = result.stats;
+	console.log(
+		`${s.source.padEnd(22)} ${s.status.padEnd(8)} ${String(s.fetched).padStart(7)} ${String(s.inserted).padStart(6)} ${String(s.updated).padStart(7)} ${String(s.duration_ms ?? 0).padStart(7)}`,
+	);
+	console.log(`\nRaw data: ${result.raw_dir}`);
+	console.log("Next: bun src/cli.ts rank");
+}
+
 function cmdRank(args: ParsedArgs): void {
 	const output = rankJobs();
 	const top = Number(flagString(args.flags.top) ?? 10);
 	printRankSummary(output, Number.isFinite(top) ? top : 10);
 }
 
+async function cmdResolve(args: ParsedArgs): Promise<void> {
+	const selector = args.positional[0];
+	if (!selector) {
+		console.error("Usage: bun src/cli.ts resolve <rank|id|url>");
+		process.exit(1);
+	}
+	console.log(JSON.stringify(resolveTarget(selector), null, 2));
+}
+
 async function cmdApply(args: ParsedArgs): Promise<void> {
 	const selector = args.positional[0];
 	if (!selector) {
-		console.error("Usage: bun src/cli.ts apply <rank|id|url>");
+		console.error("Usage: bun src/cli.ts apply <rank|id|url> [--page-file <page.json>]");
 		process.exit(1);
 	}
-	const result = await prepareApplication(selector);
+	const pageFile = flagString(args.flags["page-file"]);
+	const result = await prepareApplication(selector, { pageFile });
 	console.log(`\nPrepared application: ${result.job.title} — ${result.job.company ?? "?"}`);
-	console.log(`Browser pane : key=${result.browser.key} tab=${result.browser.tab} (created=${result.browser.created})`);
 	console.log(`Page         : ${result.page.title || "(no title)"}\n               ${result.page.url}`);
 	console.log(`Packet       : ${result.packet_dir}`);
 	console.log(`Resume PDF   : ${result.resume_pdf ?? "(tailor failed — using master resume)"}`);
+	console.log(`Resume upload: ${result.resume_rel_path} (project-relative, for the Browser tool 'upload')`);
 	console.log(`\nNext: ${result.next}`);
 	console.log("\n---JSON---");
 	console.log(JSON.stringify(result, null, 2));
 }
 
+async function cmdWidgetData(): Promise<void> {
+	console.log(JSON.stringify(widgetSnapshot()));
+}
+
+async function cmdWidgetJob(args: ParsedArgs): Promise<void> {
+	const id = args.positional[0];
+	if (!id) {
+		console.error("Usage: bun src/cli.ts widget-job <job-id>");
+		process.exit(1);
+	}
+	console.log(JSON.stringify(widgetJobDetail(id)));
+}
+
+async function cmdWidgetRefresh(): Promise<void> {
+	const summary = await widgetRefresh();
+	console.log(JSON.stringify(summary));
+}
+
+function cmdClose(args: ParsedArgs): void {
+	const selector = args.positional[0];
+	if (!selector) {
+		console.error(`Usage: bun src/cli.ts close <rank|id|url> [--reason "..."]`);
+		process.exit(1);
+	}
+	const result = closeJob(selector, flagString(args.flags.reason));
+	console.log(JSON.stringify(result, null, 2));
+}
+
+function cmdAutofillScript(): void {
+	console.log(autofillScript());
+}
+
 function cmdRecord(args: ParsedArgs): void {
 	const selector = args.positional[0];
 	if (!selector) {
-		console.error("Usage: bun src/cli.ts record <rank|id> --confirmation \"...\" [--notes \"...\"]");
+		console.error(`Usage: bun src/cli.ts record <rank|id> --confirmation "..." [--notes "..."]`);
 		process.exit(1);
 	}
 	const result = recordApplication(selector, {
@@ -131,25 +214,6 @@ function cmdRecord(args: ParsedArgs): void {
 		status: flagString(args.flags.status) ?? "applied",
 	});
 	console.log(JSON.stringify(result, null, 2));
-}
-
-async function cmdBrowserOpen(args: ParsedArgs): Promise<void> {
-	const url = args.positional[0];
-	const session = await ensureBrowserPane(url || "about:blank");
-	let tabId = session.tabId;
-	if (!session.created && url) tabId = await navigateTab(session.browserKey, tabId, url);
-	const page = currentTabInfo(session.browserKey, tabId);
-	console.log(
-		JSON.stringify(
-			{
-				browser: { key: session.browserKey, tab: tabId, created: session.created },
-				block_id: session.blockId,
-				page,
-			},
-			null,
-			2,
-		),
-	);
 }
 
 function sourceDocMarkdown(): string {
@@ -172,6 +236,7 @@ function sourceDocMarkdown(): string {
 	lines.push("| Raw scraped payloads (one JSON per line) | `data/raw/<timestamp>/<source>.jsonl` |");
 	lines.push("| Normalized + deduped jobs | `data/jobs.db` (SQLite table `jobs`, unique `dedupe_key`) |");
 	lines.push("| Run log | `data/jobs.db` (table `runs`) + `data/exports/last-scrape.json` |");
+	lines.push("| Browser captures (agent-collected) | `.state/captured/<source>.json` |");
 	lines.push("| Ranked shortlist | `data/exports/ranked.json`, `data/exports/ranked.md` |");
 	lines.push("| Applications + tailored resumes | `data/jobs.db` (`applications`) + `data/exports/applications/<job-id>/` |");
 	lines.push("");
@@ -181,9 +246,8 @@ function sourceDocMarkdown(): string {
 	lines.push("|---|---|---|---|---|---|");
 	for (const s of cfg.sources) {
 		const where = s.endpoint ?? (s.category_urls ? `${s.category_urls.length} category pages` : s.home);
-		const method = s.ats_endpoint ?? s.method ?? "";
 		lines.push(
-			`| **${s.name}** (\`${s.id}\`) | ${s.enabled ? "✅" : "—"} | ${s.method} | \`${where}\` | ${s.auth_required ? "yes" : "no"} | ${s.notes ?? ""} |`,
+			`| **${s.name}** (${s.id}) | ${s.enabled ? "✅" : "—"} | ${s.method} | \`${where}\` | ${s.auth_required ? "yes" : "no"} | ${s.notes ?? ""} |`,
 		);
 	}
 	lines.push("");
@@ -199,9 +263,9 @@ function sourceDocMarkdown(): string {
 	lines.push("## Fetch + guardrail rules");
 	lines.push("");
 	lines.push("- Public JSON/HTML endpoints first; company ATS boards polled directly (no browser).");
-	lines.push("- Naukri uses the visible right-side `terminal-browser` pane and DOM extraction; the internal `/jobapi/v3/search` returns 406 recaptcha, so it is never called.");
-	lines.push("- No captcha bypass, no login automation; captcha/login wall stops the source and is reported.");
- 	lines.push("- Politeness delays between requests (per-source `rate_limit_ms`), global parallelism capped for board fetches (4 workers).");
+	lines.push("- Browser-rendered sources (Naukri, Indeed, Foundit, YC, Instahyre, Startup Jobs, LinkedIn) are visited by the agent through the Pi Roam Browser widget (`forktheseguys__browser__tools__*`, the panel on the right of the chat); `bun src/cli.ts browser-plan` prints the URLs + extraction JS and `bun src/cli.ts ingest` stores the capture.");
+	lines.push("- No captcha bypass, no login automation; a captcha/login wall stops the source and is reported. Sign in manually in the Browser panel; its session persists per project.");
+	lines.push("- Politeness delays between requests (per-source `rate_limit_ms`), global parallelism capped for board fetches (4 workers).");
 	lines.push("- Raw payloads are saved before normalization; dedupe merges cross-source duplicates but keeps every source reference in `sources_json`.");
 	lines.push("- LinkedIn / Wellfound / YC / Workday per-company are registered as disabled (Tier 2) until a browser-session phase enables them.");
 	lines.push("");
@@ -217,27 +281,6 @@ async function cmdLogin(args: ParsedArgs): Promise<void> {
 	const result = await loginSite(target);
 	console.log(JSON.stringify(result, null, 2));
 	if (!result.ok) process.exitCode = 2;
-}
-
-async function cmdDashboard(args: ParsedArgs): Promise<void> {
-	const res = writeJobsHtml();
-	console.log(`HTML dashboard: ${res.file}`);
-	console.log(`Jobs: ${res.total} · shortlisted: ${res.shortlisted} · paid internships: ${res.paid}`);
-	if (args.flags["no-open"]) return;
-	const url = `file://${path.resolve(res.file)}`;
-	const session = await ensureBrowserPane(url);
-	let tabId = session.tabId;
-	if (!session.created) tabId = await navigateTab(session.browserKey, tabId, url);
-	console.log(
-		JSON.stringify(
-			{
-				browser: { key: session.browserKey, tab: tabId },
-				page: currentTabInfo(session.browserKey, tabId),
-			},
-			null,
-			2,
-		),
-	);
 }
 
 function cmdSources(args: ParsedArgs): void {
@@ -285,9 +328,9 @@ function cmdDoctor(): void {
 		const summary = Object.entries(status)
 			.map(([site, s]) => `${site}:${s.ready ? "✓" : "—"}`)
 			.join(" ");
-		checks.push(["login creds", Object.values(status).some((s) => s.ready), summary || "none"]);
+		checks.push(["login creds", Object.values(status).some((s) => s.ready), summary || "none (manual sign-in in Browser panel works)"]);
 	} else {
-		checks.push(["env file", false, ".env missing (create with JOB_EMAIL/JOB_PASSWORD)"]);
+		checks.push(["env file", false, ".env missing (optional — manual sign-in in Browser panel works)"]);
 	}
 
 	let jobCount = 0;
@@ -299,8 +342,12 @@ function cmdDoctor(): void {
 		checks.push(["database", false, err instanceof Error ? err.message : String(err)]);
 	}
 
-	const browsers = listBrowsers();
-	checks.push(["browser pane", browsers.browsers.length > 0, browsers.browsers.map((b) => b.key).join(", ") || "none (run browser-open)"]);
+	const capturedDir = path.join(STATE_DIR, "captured");
+	checks.push([
+		"browser widget",
+		true,
+		`Pi Roam Browser panel (forktheseguys.browser): drive with forktheseguys__browser__tools__*; captures in ${existsSync(capturedDir) ? ".state/captured" : ".state/captured (made on first ingest)"}`,
+	]);
 
 	console.log("\nDoctor\n" + "─".repeat(80));
 	for (const [name, ok, detail] of checks) console.log(`${ok ? "✓" : "✗"} ${name.padEnd(22)} ${detail}`);
@@ -316,8 +363,17 @@ async function main(): Promise<void> {
 		case "scrape":
 			await cmdScrape(args);
 			break;
+		case "browser-plan":
+			await cmdBrowserPlan(args);
+			break;
+		case "ingest":
+			await cmdIngest(args);
+			break;
 		case "rank":
 			cmdRank(args);
+			break;
+		case "resolve":
+			await cmdResolve(args);
 			break;
 		case "apply":
 			await cmdApply(args);
@@ -325,14 +381,24 @@ async function main(): Promise<void> {
 		case "login":
 			await cmdLogin(args);
 			break;
-		case "dashboard":
-			await cmdDashboard(args);
+
+		case "close":
+			cmdClose(args);
+			break;
+		case "autofill-script":
+			cmdAutofillScript();
 			break;
 		case "record":
 			cmdRecord(args);
 			break;
-		case "browser-open":
-			await cmdBrowserOpen(args);
+		case "widget-data":
+			await cmdWidgetData();
+			break;
+		case "widget-job":
+			await cmdWidgetJob(args);
+			break;
+		case "widget-refresh":
+			await cmdWidgetRefresh();
 			break;
 		case "sources":
 			cmdSources(args);

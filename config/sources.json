@@ -146,7 +146,7 @@
       "id": "indeed",
       "name": "Indeed India",
       "home": "https://in.indeed.com/jobs",
-      "method": "browser_dom_via_terminal_browser",
+      "method": "browser_dom_via_pi_browser_widget",
       "connector": "indeed",
       "enabled": true,
       "auth_required": false,
@@ -161,13 +161,13 @@
       "location": "Bengaluru, Karnataka",
       "max_pages": 2,
       "wait_ms": 2500,
-      "notes": "Indeed India search pages rendered in the right-side terminal-browser pane; cards extracted via DOM (div.job_seen_beacon: jk, title, company, location, salary, snippet). Plain HTTP gets 403 bot check, so browser is used. Browser sources run sequentially. Stops on captcha/login wall."
+      "notes": "Indeed India search pages rendered in the Pi Roam Browser panel on the right of the chat (forktheseguys.browser); cards extracted via DOM (div.job_seen_beacon: jk, title, company, location, salary, snippet). Plain HTTP gets 403 bot check, so browser is used. Browser sources are collected one page at a time by the agent, then ingested with bun src/cli.ts ingest. Stops on captcha/login wall."
     },
     {
       "id": "foundit",
       "name": "Foundit India (ex-Monster)",
       "home": "https://www.foundit.in/srp/results",
-      "method": "browser_dom_via_terminal_browser",
+      "method": "browser_dom_via_pi_browser_widget",
       "connector": "foundit",
       "enabled": true,
       "auth_required": false,
@@ -180,7 +180,7 @@
       "location": "Bengaluru",
       "max_pages": 1,
       "wait_ms": 2500,
-      "notes": "Foundit results are rendered client-side; cards extracted in the right-side terminal-browser pane via DOM (.cardContainer: .jobTitle, .companyName, .details.location, .timeText; external apply link when present)."
+      "notes": "Foundit results are rendered client-side; cards extracted in the Pi Roam Browser panel on the right of the chat (forktheseguys.browser) via DOM (.cardContainer: .jobTitle, .companyName, .details.location, .timeText; external apply link when present)."
     },
     {
       "id": "freshersworld",
@@ -234,9 +234,9 @@
     },
     {
       "id": "yc",
-      "name": "Y Combinator \u2014 Work at a Startup",
+      "name": "Y Combinator — Work at a Startup",
       "home": "https://www.workatastartup.com/jobs",
-      "method": "browser_dom_via_terminal_browser",
+      "method": "browser_dom_via_pi_browser_widget",
       "connector": "yc",
       "enabled": true,
       "auth_required": false,
@@ -246,7 +246,7 @@
         "https://www.workatastartup.com/jobs/v2?role=eng"
       ],
       "wait_ms": 2500,
-      "notes": "YC-vetted startup jobs rendered in the right-side terminal-browser pane; cards extracted via DOM (a[href^='/jobs/'] \u2192 company, tagline, title, meta with type/location/salary). Internships identified from the meta type/title. Banner job list is public; applying may ask for YC login (user logs in in the pane)."
+      "notes": "YC-vetted startup jobs rendered in the Pi Roam Browser panel on the right of the chat (forktheseguys.browser); cards extracted via DOM (a[href^='/jobs/'] → company, tagline, title, meta with type/location/salary). Internships identified from the meta type/title. Banner job list is public; applying may ask for YC login (user signs in in the Browser panel)."
     },
     {
       "id": "wellfound",
@@ -275,7 +275,7 @@
       "id": "instahyre",
       "name": "Instahyre",
       "home": "https://www.instahyre.com/search-jobs/",
-      "method": "browser_dom_via_terminal_browser",
+      "method": "browser_dom_via_pi_browser_widget",
       "connector": "instahyre",
       "enabled": true,
       "auth_required": false,
@@ -283,13 +283,13 @@
       "url": "https://www.instahyre.com/search-jobs/",
       "max_pages": 2,
       "wait_ms": 3000,
-      "notes": "Indian startup/tech jobs rendered in the right-side terminal-browser pane; structured data read from the page's Angular scope (.employer-block \u2192 company, title, locations, keywords, public_url). Most roles full-time; ranking keeps only paid internships."
+      "notes": "Indian startup/tech jobs rendered in the Pi Roam Browser panel on the right of the chat (forktheseguys.browser); structured data read from the page's Angular scope (.employer-block → company, title, locations, keywords, public_url). Most roles full-time; ranking keeps only paid internships."
     },
     {
       "id": "startupjobs",
       "name": "Startup Jobs",
       "home": "https://startup.jobs/internships",
-      "method": "browser_dom_via_terminal_browser",
+      "method": "browser_dom_via_pi_browser_widget",
       "connector": "startupjobs",
       "enabled": true,
       "auth_required": false,
@@ -303,7 +303,7 @@
       "id": "naukri",
       "name": "Naukri",
       "home": "https://www.naukri.com/",
-      "method": "browser_dom_via_terminal_browser",
+      "method": "browser_dom_via_pi_browser_widget",
       "connector": "naukri",
       "enabled": true,
       "auth_required": false,
@@ -318,7 +318,7 @@
       ],
       "max_pages": 2,
       "wait_ms": 2500,
-      "notes": "Search pages open in the right-side terminal-browser pane (rex split + terminal-browser). Cards extracted with DOM eval (.srp-jobtuple-wrapper: title, company, location, experience, salary, posted). Internal jobapi/v3 returns 406 recaptcha, so browser is required; no login needed for search. Stop on captcha/login wall. Full JD fetched at /apply time."
+      "notes": "Search pages open in the Pi Roam Browser panel on the right of the chat (forktheseguys.browser) driven by the agent with the forktheseguys__browser__tools__* tools. Cards extracted with DOM eval (.srp-jobtuple-wrapper: title, company, location, experience, salary, posted). Internal jobapi/v3 returns 406 recaptcha, so browser is required; no login needed for search. Stop on captcha/login wall. Full JD fetched at /apply time."
     },
     {
       "id": "company_workday",
@@ -329,18 +329,18 @@
       "enabled": false,
       "auth_required": false,
       "tier": 2,
-      "notes": "ApplyNest apply_urls frequently point to *.wdN.myworkdayjobs.com (Visa, NTT Data, Arete, ...). Stored on each job and opened in the browser pane during /apply. Per-company Workday adapters are a later phase."
+      "notes": "ApplyNest apply_urls frequently point to *.wdN.myworkdayjobs.com (Visa, NTT Data, Arete, ...). Stored on each job and opened in the Pi Roam Browser panel during /apply. Per-company Workday adapters are a later phase."
     },
     {
       "id": "linkedin",
       "name": "LinkedIn Jobs",
       "home": "https://www.linkedin.com/jobs/",
-      "method": "browser_dom_via_terminal_browser",
+      "method": "browser_dom_via_pi_browser_widget",
       "connector": "linkedin",
       "enabled": false,
       "auth_required": true,
       "tier": 2,
-      "notes": "Connector implemented in src/connectors/linkedin.ts; LinkedIn shows an auth wall for guests. Log in manually in the right-side browser pane, then set enabled:true (or apply directly to a LinkedIn link with /apply)."
+      "notes": "Connector implemented in src/connectors/linkedin.ts; LinkedIn shows an auth wall for guests. Log in manually in the Pi Roam Browser panel, then set enabled:true (or apply directly to a LinkedIn link with /apply)."
     }
   ]
 }

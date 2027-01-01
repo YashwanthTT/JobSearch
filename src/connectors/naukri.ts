@@ -1,11 +1,10 @@
 import {
-	ensureBrowserPane,
-	evalJson,
-	markBrowserDone,
-	navigateTab,
-	type BrowserSession,
+	type BrowserCapture,
+	type BrowserConnector,
+	type BrowserStep,
+	pageCards,
+	throwIfBlocked,
 } from "../lib/browser";
-import { sleep } from "../lib/http";
 import { clean, slugify, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
@@ -35,30 +34,6 @@ JSON.stringify(Array.from(document.querySelectorAll('.srp-jobtuple-wrapper')).ma
   };
 }))
 `;
-
-function isBlockedPage(title: string, url: string, bodySnippet: string): string | null {
-	const hay = `${title} ${url} ${bodySnippet}`.toLowerCase();
-	if (/captcha|are you a robot|verify you are human|access denied|attention required/.test(hay)) return "captcha";
-	if (/\/login|\/nlogin|sign in to continue|login to continue/.test(hay)) return "login wall";
-	return null;
-}
-
-async function waitForCards(session: BrowserSession, timeoutMs: number): Promise<number> {
-	const deadline = Date.now() + timeoutMs;
-	let count = 0;
-	while (Date.now() < deadline) {
-		try {
-			count = Number(
-				evalJson<number>(session.browserKey, session.tabId, "document.querySelectorAll('.srp-jobtuple-wrapper').length"),
-			);
-			if (count > 0) return count;
-		} catch {
-			// page might be mid-navigation
-		}
-		await sleep(700);
-	}
-	return count;
-}
 
 function mapCard(card: any): RawJob | null {
 	const title = clean(card.title);
@@ -100,19 +75,15 @@ function mapCard(card: any): RawJob | null {
 }
 
 /**
- * Naukri search pages, driven through the right-side terminal-browser pane.
- * Naukri's internal JSON API requires recaptcha (406), so we use the rendered DOM.
- * Stops immediately on a captcha or login wall; never tries to bypass.
+ * Naukri search pages, rendered in the Pi Roam Browser widget (DOM extraction).
+ * Naukri's internal JSON API requires recaptcha (406), so we read the rendered cards.
  */
-export async function scrapeNaukri(source: any): Promise<RawJob[]> {
-	const queries: string[] = source.queries ?? [];
-	const maxPages = Number(source.max_pages ?? 2);
-	const waitMs = Number(source.wait_ms ?? 2000);
-	const session = await ensureBrowserPane("https://www.naukri.com/");
-	let tabId = session.tabId;
-	const out: RawJob[] = [];
-
-	try {
+export const naukriBrowser: BrowserConnector = {
+	plan(source): BrowserStep[] {
+		const queries: string[] = source.queries ?? [];
+		const maxPages = Number(source.max_pages ?? 2);
+		const waitMs = Number(source.wait_ms ?? 2000);
+		const steps: BrowserStep[] = [];
 		for (const query of queries) {
 			const slug = `${slugify(query)}-jobs`;
 			for (let page = 1; page <= maxPages; page++) {
@@ -120,33 +91,28 @@ export async function scrapeNaukri(source: any): Promise<RawJob[]> {
 					page === 1
 						? `https://www.naukri.com/${slug}?k=${encodeURIComponent(query)}`
 						: `https://www.naukri.com/${slug}-${page}?k=${encodeURIComponent(query)}`;
-				try {
-					tabId = await navigateTab(session.browserKey, tabId, url);
-				} catch (err) {
-					console.error(`  [naukri] navigation failed for "${query}" page ${page}: ${err instanceof Error ? err.message : String(err)}`);
-					break;
-				}
-				const count = await waitForCards({ ...session, tabId }, waitMs);
-				const info = evalJson<any>(
-					session.browserKey,
-					tabId,
-					"JSON.stringify({title:document.title,url:location.href,body:(document.body.innerText||'').slice(0,500)})",
-				);
-				const blocked = isBlockedPage(String(info?.title ?? ""), String(info?.url ?? ""), String(info?.body ?? ""));
-				if (blocked) throw new Error(`Naukri stopped: ${blocked} detected on ${info?.url ?? url}`);
-				if (!count) break;
-
-				const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-				if (!Array.isArray(cards) || !cards.length) break;
-				for (const card of cards) {
-					const mapped = mapCard(card);
-					if (mapped) out.push(mapped);
-				}
-				if (page < maxPages) await sleep(1200);
+				steps.push({
+					url,
+					wait_for: ".srp-jobtuple-wrapper",
+					wait_ms: waitMs,
+					extract_js: EXTRACT_JS,
+					meta: { query, page },
+				});
 			}
 		}
-	} finally {
-		markBrowserDone(session.browserKey);
-	}
-	return out;
-}
+		return steps;
+	},
+	parse(_source, capture: BrowserCapture): RawJob[] {
+		const out: RawJob[] = [];
+		for (const page of capture.pages) {
+			throwIfBlocked("Naukri", page);
+			for (const card of pageCards(page)) {
+				const mapped = mapCard(card);
+				if (mapped) out.push(mapped);
+			}
+		}
+		return out;
+	},
+};
+
+export const EXTRACT_NAUKRI_JS = EXTRACT_JS;

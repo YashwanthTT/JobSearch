@@ -6,13 +6,18 @@
   "scripts": {
     "scrape": "bun src/cli.ts scrape",
     "scrape:fast": "bun src/cli.ts scrape --no-browser",
+    "browser-plan": "bun src/cli.ts browser-plan",
+    "ingest": "bun src/cli.ts ingest",
     "rank": "bun src/cli.ts rank",
+    "resolve": "bun src/cli.ts resolve",
     "apply": "bun src/cli.ts apply",
     "record": "bun src/cli.ts record",
-    "browser-open": "bun src/cli.ts browser-open",
-    "dashboard": "bun src/cli.ts dashboard",
+    "widget:data": "bun src/cli.ts widget-data",
+    "widget:refresh": "bun src/cli.ts widget-refresh",
     "sources": "bun src/cli.ts sources",
     "sources:doc": "bun src/cli.ts sources --write-doc",
-    "doctor": "bun src/cli.ts doctor"
+    "doctor": "bun src/cli.ts doctor",
+    "close": "bun src/cli.ts close",
+    "autofill": "bun src/cli.ts autofill-script"
   }
 }

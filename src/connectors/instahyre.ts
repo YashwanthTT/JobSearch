@@ -1,12 +1,10 @@
 import {
-	browserPageInfo,
-	ensureBrowserPane,
-	evalJson,
-	markBrowserDone,
-	navigateTab,
-	waitForSelector,
+	type BrowserCapture,
+	type BrowserConnector,
+	type BrowserStep,
+	pageCards,
+	throwIfBlocked,
 } from "../lib/browser";
-import { sleep } from "../lib/http";
 import { clean, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
@@ -34,72 +32,70 @@ JSON.stringify(Array.from(document.querySelectorAll('.employer-block')).map(el =
 }).filter(Boolean))
 `;
 
-/** Instahyre — startup jobs (structured data from the page's Angular scope, right-side browser pane). */
-export async function scrapeInstahyre(source: any): Promise<RawJob[]> {
-	const baseUrl: string = source.url ?? "https://www.instahyre.com/search-jobs/";
-	const maxPages = Number(source.max_pages ?? 2);
-	const waitMs = Number(source.wait_ms ?? 3000);
-	const session = await ensureBrowserPane(baseUrl);
-	let tabId = session.tabId;
-	const out: RawJob[] = [];
-	const seen = new Set<string>();
+function mapInstahyreCard(card: any, seen: Set<string>): RawJob | null {
+	const title = clean(card.title);
+	const jobUrl = clean(card.url);
+	if (!title || !jobUrl || seen.has(jobUrl)) return null;
+	seen.add(jobUrl);
+	const location = clean(card.locations);
+	const keywords = Array.isArray(card.keywords) ? uniqueStrings(card.keywords) : [];
+	const isInternship = /\bintern/i.test(title);
+	const isRemote = /remote|work from home|wfh|anywhere/i.test(location);
+	return {
+		source: "instahyre",
+		source_id: clean(card.id) || null,
+		source_url: jobUrl,
+		apply_url: jobUrl,
+		company: clean(card.company) || null,
+		title,
+		category: isInternship ? "internship" : "job",
+		employment_type: isInternship ? "Internship" : null,
+		location: location || null,
+		work_mode: isRemote ? "Remote" : null,
+		skills: keywords,
+		compensation: null,
+		description: [
+			clean(card.tagline),
+			keywords.length ? `Keywords: ${keywords.join(", ")}` : "",
+			card.founded ? `Founded: ${card.founded}` : "",
+		]
+			.filter(Boolean)
+			.join("\n"),
+		raw: card,
+	};
+}
 
-	try {
+/** Instahyre — startup jobs (structured data from the page's Angular scope, Pi Roam Browser widget). */
+export const instahyreBrowser: BrowserConnector = {
+	plan(source): BrowserStep[] {
+		const baseUrl: string = source.url ?? "https://www.instahyre.com/search-jobs/";
+		const maxPages = Number(source.max_pages ?? 2);
+		const waitMs = Number(source.wait_ms ?? 3000);
+		const steps: BrowserStep[] = [];
 		for (let page = 1; page <= maxPages; page++) {
 			const url = page === 1 ? baseUrl : `https://www.instahyre.com/search-jobs/?page=${page}`;
-			try {
-				tabId = await navigateTab(session.browserKey, tabId, url);
-			} catch (err) {
-				console.error(`  [instahyre] navigation failed page ${page}: ${err instanceof Error ? err.message : String(err)}`);
-				break;
-			}
-			const count = await waitForSelector(session.browserKey, tabId, ".employer-block", waitMs);
-			const info = browserPageInfo(session.browserKey, tabId);
-			if (/captcha|just a moment|access denied|cloudflare/i.test(`${info.title} ${info.body}`)) {
-				throw new Error(`Instahyre stopped: bot check detected (${info.url || url})`);
-			}
-			if (!count) break;
-			const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-			if (!Array.isArray(cards) || !cards.length) break;
-			let fresh = 0;
-			for (const card of cards) {
-				const title = clean(card.title);
-				const jobUrl = clean(card.url);
-				if (!title || !jobUrl || seen.has(jobUrl)) continue;
-				seen.add(jobUrl);
-				fresh++;
-				const location = clean(card.locations);
-				const keywords = Array.isArray(card.keywords) ? uniqueStrings(card.keywords) : [];
-				const isInternship = /\bintern/i.test(title);
-				const isRemote = /remote|work from home|wfh|anywhere/i.test(location);
-				out.push({
-					source: "instahyre",
-					source_id: clean(card.id) || null,
-					source_url: jobUrl,
-					apply_url: jobUrl,
-					company: clean(card.company) || null,
-					title,
-					category: isInternship ? "internship" : "job",
-					employment_type: isInternship ? "Internship" : null,
-					location: location || null,
-					work_mode: isRemote ? "Remote" : null,
-					skills: keywords,
-					compensation: null,
-					description: [
-						clean(card.tagline),
-						keywords.length ? `Keywords: ${keywords.join(", ")}` : "",
-						card.founded ? `Founded: ${card.founded}` : "",
-					]
-						.filter(Boolean)
-						.join("\n"),
-					raw: card,
-				});
-			}
-			if (!fresh) break;
-			if (page < maxPages) await sleep(1200);
+			steps.push({
+				url,
+				wait_for: ".employer-block",
+				wait_ms: waitMs,
+				extract_js: EXTRACT_JS,
+				meta: { page },
+			});
 		}
-	} finally {
-		markBrowserDone(session.browserKey);
-	}
-	return out;
-}
+		return steps;
+	},
+	parse(_source, capture: BrowserCapture): RawJob[] {
+		const out: RawJob[] = [];
+		const seen = new Set<string>();
+		for (const page of capture.pages) {
+			throwIfBlocked("Instahyre", page);
+			for (const card of pageCards(page)) {
+				const mapped = mapInstahyreCard(card, seen);
+				if (mapped) out.push(mapped);
+			}
+		}
+		return out;
+	},
+};
+
+export const EXTRACT_INSTAHTRE_JS = EXTRACT_JS;

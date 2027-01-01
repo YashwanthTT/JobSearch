@@ -1,20 +1,19 @@
 ---
-description: Apply to the job link/rank/id the user gives, using the right-side terminal-browser pane (tailored resume, fill form, submit, record)
+description: Apply to the job link/rank/id the user gives through the Pi Roam Browser panel on the right (tailored resume, fill form, submit, record)
 argument-hint: "<job-url|rank|job-id>"
 ---
-Read `.pi/skills/jobs-apply/SKILL.md` and follow it exactly. Work only inside `/Users/yashwanth/Developer/Portfolio/Jobs` (apart from the terminal-browser pane).
+Read `.pi/skills/jobs-apply/SKILL.md` and follow it exactly. Work only inside `/Users/yashwanth/Developer/Portfolio/Jobs`.
 
 Target: `$@`
 
 1. If no target was given, ask the user for the job link (or show the top shortlist from `data/exports/ranked.md` and let them pick a rank). The common case is a link the user pasted — use that exact link.
-2. Run `bun src/cli.ts apply <target>` from the Jobs root. This opens the page in the terminal-browser pane on the right side, reads the page JD for a link, creates `data/exports/applications/<job-id>/` with a tailored `resume.pdf` and `jd.txt`, and prints JSON with `job`, `browser.key`, `browser.tab`, `packet_dir`, `resume_pdf`.
-3. Drive the browser only with `terminal-browser action --browser <KEY> --tab <TAB> -- <command>`:
-   - `snapshot` to inspect; `fill`, `click`, `select`, `check`, `upload`, `press`, `wait`, `eval`, `get url` as needed.
-   - Fill truthful values from `config/profile.json` and `resume/master.json`; upload the packet's `resume_pdf`.
-   - Login needed → ask the user to log in directly in the browser pane on the right (they handle credentials there; never ask for passwords in chat or read/echo `.env`). The session persists across applications. If OTP/captcha/security check appears, stop and ask the user to finish it in the pane. (Optional helper: `bun src/cli.ts login <site>` uses `Jobs/.env`.)
-   - Stop and ask the user on ambiguous required fields or substantive custom essay questions; never invent answers.
-4. Review the filled form, submit, wait for and verify the confirmation page/text.
-5. Record: `bun src/cli.ts record <job-id> --confirmation "<confirmation text or url>" --notes "<follow-up notes>"`.
-6. Run `terminal-browser action done` and report: company, role, confirmation, next steps (OA/email), and packet path.
-
-Never fabricate experience or answers. Never close the browser pane.
+2. `bun src/cli.ts resolve <target>` → get `job` and `url`.
+3. Open `url` in a **new tab** of the **Pi Roam Browser panel** with `forktheseguys__browser__tools__new({ url })` (one tab per job; never reuse or close other tabs). If the page is closed/removed, run `bun src/cli.ts close <job-id> --reason "..."` and stop. If it is a login wall or captcha, stop and ask the user to handle it in the Browser panel on the right, then continue.
+4. If the Jobs panel already built the packet, use it; otherwise save the page snapshot to `.state/apply-page.json` and run `bun src/cli.ts apply <target> --page-file .state/apply-page.json` → tailored `resume.pdf`, `jd.txt`, and JSON with `job`, `packet_dir`, `resume_rel_path`.
+5. Run the page autofill helper in code mode (`bun src/cli.ts autofill-script` → `forktheseguys__browser__tools__evaluate`) and read its JSON summary; upload the packet's `resume_rel_path` into the resume file field; then fill only the remaining required fields with `fill` / `type` / `key` / `click` / `select`, re-running autofill on each new form step.
+   - Truthful data from `config/profile.json` and `resume/master.json` only; never invent answers.
+   - Sign in manually in the Browser panel when needed (session persists per project); `bun src/cli.ts login <site>` only prints the URL/status.
+   - Stop and ask the user on captcha/OTP, ambiguous required fields, or substantive essay questions.
+6. Review, submit, verify the confirmation page/text.
+7. Run `bun src/cli.ts record <job-id> --confirmation "<confirmation text or url>" --notes "<follow-ups>"`.
+8. Report: company, role, confirmation, next steps (OA/email), and the packet path. Leave the Browser panel open.

@@ -1,12 +1,10 @@
 import {
-	browserPageInfo,
-	ensureBrowserPane,
-	evalJson,
-	markBrowserDone,
-	navigateTab,
-	waitForSelector,
+	type BrowserCapture,
+	type BrowserConnector,
+	type BrowserStep,
+	pageCards,
+	throwIfBlocked,
 } from "../lib/browser";
-import { sleep } from "../lib/http";
 import { clean, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
@@ -71,41 +69,33 @@ function mapYcCard(card: any): RawJob | null {
 	};
 }
 
-/** Y Combinator — Work at a Startup job listings via the right-side terminal-browser pane. */
-export async function scrapeYc(source: any): Promise<RawJob[]> {
-	const urls: string[] = source.urls ?? ["https://www.workatastartup.com/jobs"];
-	const waitMs = Number(source.wait_ms ?? 2500);
-	const session = await ensureBrowserPane("https://www.workatastartup.com/jobs");
-	let tabId = session.tabId;
-	const out: RawJob[] = [];
-	const seen = new Set<string>();
-
-	try {
-		for (const url of urls) {
-			try {
-				tabId = await navigateTab(session.browserKey, tabId, url);
-			} catch (err) {
-				console.error(`  [yc] navigation failed for ${url}: ${err instanceof Error ? err.message : String(err)}`);
-				continue;
-			}
-			await waitForSelector(session.browserKey, tabId, 'a[href^="/jobs/"]', waitMs);
-			const info = browserPageInfo(session.browserKey, tabId);
-			if (/captcha|just a moment|access denied|cloudflare/i.test(`${info.title} ${info.body}`)) {
-				throw new Error(`Y Combinator stopped: bot check detected (${info.url || url})`);
-			}
-			const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-			if (!Array.isArray(cards) || !cards.length) continue;
-			for (const card of cards) {
+/** Y Combinator — Work at a Startup job listings, rendered in the Pi Roam Browser widget. */
+export const ycBrowser: BrowserConnector = {
+	plan(source): BrowserStep[] {
+		const urls: string[] = source.urls ?? ["https://www.workatastartup.com/jobs"];
+		const waitMs = Number(source.wait_ms ?? 2500);
+		return urls.map((url) => ({
+			url,
+			wait_for: 'a[href^="/jobs/"]',
+			wait_ms: waitMs,
+			extract_js: EXTRACT_JS,
+		}));
+	},
+	parse(_source, capture: BrowserCapture): RawJob[] {
+		const out: RawJob[] = [];
+		const seen = new Set<string>();
+		for (const page of capture.pages) {
+			throwIfBlocked("Y Combinator", page);
+			for (const card of pageCards(page)) {
 				const mapped = mapYcCard(card);
 				if (mapped && !seen.has(mapped.source_url ?? "")) {
 					seen.add(mapped.source_url ?? "");
 					out.push(mapped);
 				}
 			}
-			await sleep(1200);
 		}
-	} finally {
-		markBrowserDone(session.browserKey);
-	}
-	return out;
-}
+		return out;
+	},
+};
+
+export const EXTRACT_YC_JS = EXTRACT_JS;
