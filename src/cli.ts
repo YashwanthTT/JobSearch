@@ -7,6 +7,7 @@ import { loadCompanies, loadProfile, loadScoring, loadSourcesConfig } from "./li
 import { openDb } from "./lib/db";
 import { ENV_FILE } from "./lib/env";
 import { CONFIG_DIR, DATA_DIR, ROOT } from "./lib/paths";
+import { writeJobsHtml } from "./html";
 import { credentialStatus, loginSite, SITE_LOGINS } from "./login";
 import { printRankSummary, rankJobs } from "./rank";
 import { printScrapeSummary, runScrape } from "./scrape";
@@ -64,6 +65,10 @@ function usage(): void {
       Open the right-side terminal-browser pane on the apply URL (or any link you give),
       build the application packet (jd.txt + tailored resume.pdf), mark prepared, and print
       browser key/tab + instructions.
+
+  bun src/cli.ts dashboard [--no-open]
+      Generate data/exports/jobs.html (all jobs viewer with search/filters) and open it in the
+      right-side terminal-browser pane unless --no-open is passed.
 
   bun src/cli.ts login <naukri|linkedin|unstop|internshala|url>
       Log in to a supported job portal using credentials from Jobs/.env. Never prints secrets;
@@ -214,6 +219,27 @@ async function cmdLogin(args: ParsedArgs): Promise<void> {
 	if (!result.ok) process.exitCode = 2;
 }
 
+async function cmdDashboard(args: ParsedArgs): Promise<void> {
+	const res = writeJobsHtml();
+	console.log(`HTML dashboard: ${res.file}`);
+	console.log(`Jobs: ${res.total} · shortlisted: ${res.shortlisted} · paid internships: ${res.paid}`);
+	if (args.flags["no-open"]) return;
+	const url = `file://${path.resolve(res.file)}`;
+	const session = await ensureBrowserPane(url);
+	let tabId = session.tabId;
+	if (!session.created) tabId = await navigateTab(session.browserKey, tabId, url);
+	console.log(
+		JSON.stringify(
+			{
+				browser: { key: session.browserKey, tab: tabId },
+				page: currentTabInfo(session.browserKey, tabId),
+			},
+			null,
+			2,
+		),
+	);
+}
+
 function cmdSources(args: ParsedArgs): void {
 	const cfg = loadSourcesConfig();
 	const companies = loadCompanies();
@@ -298,6 +324,9 @@ async function main(): Promise<void> {
 			break;
 		case "login":
 			await cmdLogin(args);
+			break;
+		case "dashboard":
+			await cmdDashboard(args);
 			break;
 		case "record":
 			cmdRecord(args);

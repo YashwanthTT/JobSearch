@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadMasterResume, loadProfile, loadScoring } from "./lib/config";
 import { allJobs, openDb } from "./lib/db";
 import { EXPORT_DIR } from "./lib/paths";
+import { writeJobsHtml } from "./html";
 import { buildSkillTerms, matchSkills, type SkillTerm } from "./lib/skills";
 import { clean, daysSince, escapeRegex, parseDateMs } from "./lib/text";
 import { parseMonthlyStipend } from "./lib/stipend";
@@ -91,6 +92,26 @@ function scoreJob(job: JobRow, ctx: RankContext): RankResult {
 	const hardSkips: string[] = [];
 	const reasons: string[] = [];
 	const gaps: string[] = [];
+
+	// ---- Fraud / unverified-listing guard ----
+	const fraud = scoring.fraud_filter ?? {};
+	if (fraud.enabled !== false) {
+		const fraudHay = `${title} ${description} ${job.compensation ?? ""}`.toLowerCase();
+		for (const pattern of fraud.patterns ?? []) {
+			try {
+				if (new RegExp(pattern, "i").test(fraudHay)) {
+					hardSkips.push("suspicious posting (fee/deposit/contact-only scam signal)");
+					break;
+				}
+			} catch {
+				// ignore bad regex
+			}
+		}
+	}
+	const companyRequiredSources: string[] = fraud.require_company_for_sources ?? [];
+	if (companyRequiredSources.includes(job.source) && !clean(job.company)) {
+		hardSkips.push("company not identified (unverified listing)");
+	}
 
 	// ---- Paid internship filter (only paid internships above the stipend floor) ----
 	const internCfg = scoring.internship_filter ?? {};
@@ -184,7 +205,7 @@ function scoreJob(job: JobRow, ctx: RankContext): RankResult {
 	} else if (isRemote && remoteKeywords.length) {
 		// A purely remote role scores full marks; a "Remote" role pinned to US/UK cities is probably region-restricted.
 		const cityText = locText
-			.replace(/remote|wfh|work from home|work-from-home|anywhere|online|virtual|distributed|hybrid|on[\s-]?site|in[\s-]?office|india/g, " ")
+			.replace(/remote|wfh|work from home|work-from-home|anywhere|online|virtual|distributed|hybrid|on[\s-]?site|in[\s-]?office|india|worldwide|global|international/g, " ")
 			.replace(/[^a-z]+/g, " ")
 			.trim();
 		if (cityText) {
@@ -243,8 +264,13 @@ function scoreJob(job: JobRow, ctx: RankContext): RankResult {
 	// ---- Source confidence ----
 	const sourceFactor = Number(scoring.source_confidence?.[job.source] ?? 0.5);
 	const isAtsSource = ["greenhouse", "lever", "ashby", "smartrecruiters", "workable", "recruitee"].includes(job.source);
+	const sourceLabels: Record<string, string> = scoring.source_labels ?? {};
 	if (isAtsSource) reasons.push(`Company board (${job.source})`);
+	else if (sourceLabels[job.source]) reasons.push(`Verified startup board: ${sourceLabels[job.source]}`);
 	else reasons.push(`Source: ${job.source}`);
+	if (/myworkdayjobs\.com|greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|recruitee\.com|oraclecloud\.com|eightfold\.ai|recruit41\.com|careerpuck\.com/i.test(job.apply_url ?? "")) {
+		reasons.push("Company ATS/careers link");
+	}
 
 	if (job.category === "internship") reasons.push("Internship");
 	else if (job.category === "job") reasons.push("Full-time / entry-level");
@@ -413,6 +439,11 @@ export function rankJobs(): RankOutput {
 	mkdirSync(EXPORT_DIR, { recursive: true });
 	writeFileSync(path.join(EXPORT_DIR, "ranked.json"), JSON.stringify(output, null, 2));
 	writeFileSync(path.join(EXPORT_DIR, "ranked.md"), renderRankMarkdown(output, ctx.profile));
+	try {
+		writeJobsHtml();
+	} catch {
+		// HTML dashboard is best-effort
+	}
 	return output;
 }
 

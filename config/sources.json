@@ -15,7 +15,21 @@
       "tier": 1,
       "max_pages": 50,
       "rate_limit_ms": 250,
-      "data_fields": ["title", "company_name", "category", "apply_url", "eligibility", "batch", "skills", "location", "work_mode", "stipend_or_salary", "posted_date", "application_deadline", "full_description"],
+      "data_fields": [
+        "title",
+        "company_name",
+        "category",
+        "apply_url",
+        "eligibility",
+        "batch",
+        "skills",
+        "location",
+        "work_mode",
+        "stipend_or_salary",
+        "posted_date",
+        "application_deadline",
+        "full_description"
+      ],
       "notes": "Public JSON API used by the ApplyNest site (no auth). 360 live listings on 2027-01-01; apply_url points to company ATS (Workday, careers.*)."
     },
     {
@@ -129,6 +143,163 @@
       "notes": "Public search API (same one unstop.com uses). Server ignores search/keyword params, returns 10,000 internships; we fetch recent pages and keep tech-keyword matches. Device-level filters (eligible degrees) available in each item."
     },
     {
+      "id": "indeed",
+      "name": "Indeed India",
+      "home": "https://in.indeed.com/jobs",
+      "method": "browser_dom_via_terminal_browser",
+      "connector": "indeed",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 1,
+      "queries": [
+        "software engineer intern",
+        "software developer intern",
+        "full stack developer intern",
+        "ai ml intern",
+        "data analyst intern"
+      ],
+      "location": "Bengaluru, Karnataka",
+      "max_pages": 2,
+      "wait_ms": 2500,
+      "notes": "Indeed India search pages rendered in the right-side terminal-browser pane; cards extracted via DOM (div.job_seen_beacon: jk, title, company, location, salary, snippet). Plain HTTP gets 403 bot check, so browser is used. Browser sources run sequentially. Stops on captcha/login wall."
+    },
+    {
+      "id": "foundit",
+      "name": "Foundit India (ex-Monster)",
+      "home": "https://www.foundit.in/srp/results",
+      "method": "browser_dom_via_terminal_browser",
+      "connector": "foundit",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 1,
+      "queries": [
+        "software intern",
+        "software developer intern",
+        "ai ml intern"
+      ],
+      "location": "Bengaluru",
+      "max_pages": 1,
+      "wait_ms": 2500,
+      "notes": "Foundit results are rendered client-side; cards extracted in the right-side terminal-browser pane via DOM (.cardContainer: .jobTitle, .companyName, .details.location, .timeText; external apply link when present)."
+    },
+    {
+      "id": "freshersworld",
+      "name": "Freshersworld",
+      "home": "https://www.freshersworld.com/jobs",
+      "method": "html_scrape",
+      "connector": "freshersworld",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 1,
+      "category_urls": [
+        "https://www.freshersworld.com/jobs/category/internship-job-vacancies",
+        "https://www.freshersworld.com/jobs/category/it-software-job-vacancies",
+        "https://www.freshersworld.com/jobs"
+      ],
+      "rate_limit_ms": 500,
+      "notes": "Server-rendered HTML job cards (div.job-container with job_id, job_display_url, title in .wrap-title, company .company-name, location, experience, salary/qualification spans, posted .ago-text)."
+    },
+    {
+      "id": "remoteok",
+      "name": "RemoteOK",
+      "home": "https://remoteok.com/",
+      "method": "public_json_api",
+      "connector": "remoteok",
+      "endpoint": "https://remoteok.com/api",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 2,
+      "rate_limit_ms": 300,
+      "notes": "Public JSON API (latest ~100 remote jobs worldwide). Mostly full-time; ranking keeps only paid internships."
+    },
+    {
+      "id": "remotive",
+      "name": "Remotive",
+      "home": "https://remotive.com/remote-jobs",
+      "method": "public_json_api",
+      "connector": "remotive",
+      "endpoint": "https://remotive.com/api/remote-jobs?search={query}",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 2,
+      "queries": [
+        "intern",
+        "junior software",
+        "software engineer",
+        "data analyst",
+        "machine learning"
+      ],
+      "rate_limit_ms": 300,
+      "notes": "Public JSON API remote jobs (search per query; deduped by id). Worldwide remote; ranking keeps paid internships."
+    },
+    {
+      "id": "yc",
+      "name": "Y Combinator \u2014 Work at a Startup",
+      "home": "https://www.workatastartup.com/jobs",
+      "method": "browser_dom_via_terminal_browser",
+      "connector": "yc",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 1,
+      "urls": [
+        "https://www.workatastartup.com/jobs",
+        "https://www.workatastartup.com/jobs/v2?role=eng"
+      ],
+      "wait_ms": 2500,
+      "notes": "YC-vetted startup jobs rendered in the right-side terminal-browser pane; cards extracted via DOM (a[href^='/jobs/'] \u2192 company, tagline, title, meta with type/location/salary). Internships identified from the meta type/title. Banner job list is public; applying may ask for YC login (user logs in in the pane)."
+    },
+    {
+      "id": "wellfound",
+      "name": "Wellfound (ex-AngelList Talent)",
+      "home": "https://wellfound.com/jobs",
+      "method": "public_nextjs_json",
+      "connector": "wellfound",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 1,
+      "role_pages": [
+        "software-engineer",
+        "full-stack-engineer",
+        "full-stack-developer",
+        "backend-engineer",
+        "frontend-engineer",
+        "data-scientist",
+        "machine-learning-engineer",
+        "ai-engineer"
+      ],
+      "max_pages": 2,
+      "rate_limit_ms": 500,
+      "notes": "Public role pages (e.g. /role/r/software-engineer?page=2) embed an Apollo JSON state (__NEXT_DATA__) parsed over HTTP; job type/title/remote/location/compensation extracted, company names mapped from StartupResult refs. Startup-vetted listings; login-gated search not used."
+    },
+    {
+      "id": "instahyre",
+      "name": "Instahyre",
+      "home": "https://www.instahyre.com/search-jobs/",
+      "method": "browser_dom_via_terminal_browser",
+      "connector": "instahyre",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 1,
+      "url": "https://www.instahyre.com/search-jobs/",
+      "max_pages": 2,
+      "wait_ms": 3000,
+      "notes": "Indian startup/tech jobs rendered in the right-side terminal-browser pane; structured data read from the page's Angular scope (.employer-block \u2192 company, title, locations, keywords, public_url). Most roles full-time; ranking keeps only paid internships."
+    },
+    {
+      "id": "startupjobs",
+      "name": "Startup Jobs",
+      "home": "https://startup.jobs/internships",
+      "method": "browser_dom_via_terminal_browser",
+      "connector": "startupjobs",
+      "enabled": true,
+      "auth_required": false,
+      "tier": 1,
+      "url": "https://startup.jobs/internships",
+      "max_pages": 3,
+      "wait_ms": 2500,
+      "notes": "startup.jobs internship listings (browser DOM extraction of [data-post-id] cards: title, company, location, posted). Public; paginated 25/page."
+    },
+    {
       "id": "naukri",
       "name": "Naukri",
       "home": "https://www.naukri.com/",
@@ -150,39 +321,6 @@
       "notes": "Search pages open in the right-side terminal-browser pane (rex split + terminal-browser). Cards extracted with DOM eval (.srp-jobtuple-wrapper: title, company, location, experience, salary, posted). Internal jobapi/v3 returns 406 recaptcha, so browser is required; no login needed for search. Stop on captcha/login wall. Full JD fetched at /apply time."
     },
     {
-      "id": "linkedin",
-      "name": "LinkedIn Jobs",
-      "home": "https://www.linkedin.com/jobs/",
-      "method": "browser_dom_via_terminal_browser",
-      "connector": "linkedin",
-      "enabled": false,
-      "auth_required": true,
-      "tier": 2,
-      "notes": "Auth wall; planned later through a logged-in browser pane at human pace. Disabled."
-    },
-    {
-      "id": "wellfound",
-      "name": "Wellfound (AngelList Talent)",
-      "home": "https://wellfound.com/jobs",
-      "method": "browser_dom_via_terminal_browser",
-      "connector": "wellfound",
-      "enabled": false,
-      "auth_required": true,
-      "tier": 2,
-      "notes": "Cloudflare + login; planned later. Disabled."
-    },
-    {
-      "id": "ycombinator",
-      "name": "Y Combinator Work at a Startup",
-      "home": "https://www.workatastartup.com/jobs",
-      "method": "browser_dom_via_terminal_browser",
-      "connector": "yc",
-      "enabled": false,
-      "auth_required": true,
-      "tier": 2,
-      "notes": "Login required; planned later. Disabled."
-    },
-    {
       "id": "company_workday",
       "name": "Company career sites on Workday / SuccessFactors / Oracle",
       "home": "https://www.workday.com/",
@@ -192,6 +330,17 @@
       "auth_required": false,
       "tier": 2,
       "notes": "ApplyNest apply_urls frequently point to *.wdN.myworkdayjobs.com (Visa, NTT Data, Arete, ...). Stored on each job and opened in the browser pane during /apply. Per-company Workday adapters are a later phase."
+    },
+    {
+      "id": "linkedin",
+      "name": "LinkedIn Jobs",
+      "home": "https://www.linkedin.com/jobs/",
+      "method": "browser_dom_via_terminal_browser",
+      "connector": "linkedin",
+      "enabled": false,
+      "auth_required": true,
+      "tier": 2,
+      "notes": "Connector implemented in src/connectors/linkedin.ts; LinkedIn shows an auth wall for guests. Log in manually in the right-side browser pane, then set enabled:true (or apply directly to a LinkedIn link with /apply)."
     }
   ]
 }

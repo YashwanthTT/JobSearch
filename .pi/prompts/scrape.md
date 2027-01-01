@@ -7,7 +7,7 @@ Read `.pi/skills/jobs-scrape/SKILL.md` and follow it. Work only inside `/Users/y
 User arguments: `$@`
 
 1. From the Jobs root, run `bun src/cli.ts scrape`:
-   - If the arguments above name source ids (applynest, internshala, unstop, naukri, ats_greenhouse, ats_lever, ats_ashby, ats_smartrecruiters), pass each as `--source <id>` (comma-separated is fine).
+   - If the arguments above name source ids (applynest, internshala, unstop, naukri, indeed, foundit, freshersworld, remoteok, remotive, yc, wellfound, instahyre, startupjobs, ats_greenhouse, ats_lever, ats_ashby, ats_smartrecruiters), pass each as `--source <id>` (comma-separated is fine).
    - If the arguments include flags like `--no-browser`, pass them through.
    - If there are no arguments, scrape all enabled sources (includes Naukri via the right-side terminal-browser pane).
 2. Show the printed scrape summary table (source, status, fetched, new, updated, ms), any source errors, and the raw data directory.

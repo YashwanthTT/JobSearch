@@ -32,8 +32,15 @@ After scraping, always tell the user the summary table (source, fetched, new, up
 | `internshala` | 12 category pages, server-rendered HTML cards | `src/connectors/internshala.ts` |
 | `unstop` | Public API `unstop.com/api/public/opportunity/search-result?opportunity=internships` — recent pages, tech-filtered | `src/connectors/unstop.ts` |
 | `naukri` | Right-side `terminal-browser` pane → DOM extraction of `.srp-jobtuple-wrapper` search cards | `src/connectors/naukri.ts` |
+| `indeed` | **Indeed India** via `terminal-browser` pane → DOM extraction of `div.job_seen_beacon` (5 queries × 2 pages, Bengaluru) | `src/connectors/indeed.ts` |
+| `foundit` | **Foundit India** via `terminal-browser` pane → DOM extraction of `.cardContainer` (client-rendered) | `src/connectors/foundit.ts` |
+| `freshersworld` | **Freshersworld** server-rendered HTML cards (internship/IT/latest) | `src/connectors/freshersworld.ts` |
+| `remoteok` | **RemoteOK** public JSON API (`remoteok.com/api`) | `src/connectors/remoteok.ts` |
+| `remotive` | **Remotive** public JSON API (`remotive.com/api/remote-jobs?search=…`) | `src/connectors/remotive.ts` |
+| `startupjobs` | **Startup Jobs** internships (`startup.jobs/internships`, 3 pages) via `terminal-browser` pane → `[data-post-id]` cards | `src/connectors/startupjobs.ts` |
+| `linkedin` | LinkedIn browser connector implemented but disabled (auth wall); log in manually in the right-side pane, then enable in `config/sources.json` | `src/connectors/linkedin.ts` |
 
-Disabled/planned (documented in `config/sources.json`): LinkedIn, Wellfound, YC, company Workday career sites.
+Disabled/planned (documented in `config/sources.json`): Workable boards, Workday per-company adapters.
 
 ## Where data is saved
 
@@ -41,13 +48,16 @@ Disabled/planned (documented in `config/sources.json`): LinkedIn, Wellfound, YC,
 - **Normalized + deduped jobs**: SQLite `data/jobs.db` table `jobs` (unique `dedupe_key = company::title::city`; cross-source duplicates merge and keep `sources_json`).
 - **Run log**: DB table `runs` and `data/exports/last-scrape.json`.
 - **Ranked output** (after `/rank`): `data/exports/ranked.json` + `data/exports/ranked.md`.
+- **All-jobs HTML viewer**: `data/exports/jobs.html` (auto-regenerated after every scrape/rank; open with `bun src/cli.ts dashboard`).
 - **Applications**: `data/exports/applications/<job-id>/` + DB table `applications`.
 
 ## Naukri / terminal-browser rules
 
 - Naukri's internal `/jobapi/v3/search` returns HTTP 406 `recaptcha required` — never call it. The connector uses the visible browser pane in the terminal.
 - The dedicated browser pane lives **on the right side of the current Rex shell pane**, created/reused by `src/lib/browser.ts` (`rex split --split=right ... terminal-browser open`) and recorded in `.state/browser.json`.
-- Other HTTP sources run in parallel; browser actions are serialized in that one pane.
+- Other HTTP sources run in parallel; browser sources (Naukri, Indeed, Foundit, YC, Instahyre, Startup Jobs, LinkedIn) share the single pane and run sequentially after them.
+- Indeed, Foundit, YC, Instahyre and Startup Jobs are browser-driven: HTTP gets 403/authwall while the visible browser pane renders them. Same captcha/login rules apply.
+- **Applying on login-gated sites:** the user logs in manually in the right-side browser pane (Naukri, Indeed, LinkedIn, Wellfound, etc.); the session persists for later `/apply` runs. `.env` + `bun src/cli.ts login` remains optional.
 - **Never** bypass a captcha/login wall. If the connector throws `Naukri stopped: captcha/login wall`, report it and tell the user to complete the login/captcha in the right pane, then re-run `bun src/cli.ts scrape --source naukri`.
 - Do not close the browser pane (`terminal-browser action close` closes the browser — avoid). Use `terminal-browser action done` only when finished.
 

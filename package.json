@@ -10,6 +10,7 @@
     "apply": "bun src/cli.ts apply",
     "record": "bun src/cli.ts record",
     "browser-open": "bun src/cli.ts browser-open",
+    "dashboard": "bun src/cli.ts dashboard",
     "sources": "bun src/cli.ts sources",
     "sources:doc": "bun src/cli.ts sources --write-doc",
     "doctor": "bun src/cli.ts doctor"

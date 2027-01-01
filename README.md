@@ -15,6 +15,7 @@ cd /Users/yashwanth/Developer/Portfolio/Jobs
 bun src/cli.ts doctor      # sanity check: config, DB, resume, browser pane
 bun src/cli.ts scrape      # scrape all enabled sites (saves raw + SQLite)
 bun src/cli.ts rank        # paid internships ≥ ₹20k → data/exports/ranked.md
+bun src/cli.ts dashboard   # rebuild + open data/exports/jobs.html (all-jobs viewer)
 bun src/cli.ts apply "<job-link>"   # open link in right-side browser, build packet, apply
 bun src/cli.ts login naukri        # log in using Jobs/.env credentials (no secret printing)
 ```
@@ -42,7 +43,17 @@ Full registry: **`config/sources.json`** · readable doc: **`docs/SOURCES.md`** 
 | Internshala | 12 category pages, server-rendered HTML cards parsed | ✅ |
 | Unstop | Public search API (internships), recent pages, tech-filtered | ✅ |
 | Naukri | Rendered in the right-side **terminal-browser** pane, DOM extraction of search cards (internal API needs recaptcha → never called) | ✅ |
-| LinkedIn / Wellfound / YC / Workday | Registered as disabled Tier-2 (login/Cloudflare); ApplyNest apply URLs to Workday are opened by `/apply` | — |
+| **Indeed India** (`in.indeed.com`) | Browser pane DOM extraction of search results (`div.job_seen_beacon`), 5 intern/tech queries × 2 pages, Bengaluru | ✅ |
+| **Foundit India** (`foundit.in`, ex-Monster) | Browser pane DOM extraction (client-rendered results, `.cardContainer`) — company apply links captured | ✅ |
+| **Freshersworld** | Server-rendered HTML job cards — internship category + IT/software + latest jobs | ✅ |
+| **RemoteOK** | Public JSON API (`remoteok.com/api`) — latest remote jobs worldwide | ✅ |
+| **Remotive** | Public JSON API (`remotive.com/api/remote-jobs?search=…`) — remote roles across 5 query terms | ✅ |
+| **Y Combinator — Work at a Startup** | Browser pane DOM extraction of YC startup job cards (`/jobs/<id>`: company, title, Internship/Full-time, location, salary) | ✅ |
+| **Wellfound** (ex-AngelList) | Public role pages over HTTP — embedded Apollo JSON (`__NEXT_DATA__`), company names from StartupResult refs | ✅ |
+| **Instahyre** | Browser pane, structured data from page Angular scope — Indian startup jobs | ✅ |
+| **Startup Jobs** (`startup.jobs/internships`) | Browser pane DOM extraction of internship cards, 3 pages | ✅ |
+| **LinkedIn Jobs** | Browser connector implemented; log in manually in the right-side pane, then enable in `config/sources.json` | — |
+| Wellfound login search / Workday career sites | Registered as disabled Tier-2; ApplyNest apply URLs to Workday are opened by `/apply` | — |
 
 **Where data is saved**
 
@@ -52,6 +63,7 @@ Full registry: **`config/sources.json`** · readable doc: **`docs/SOURCES.md`** 
 | Normalized, deduped jobs | `data/jobs.db` → table `jobs` |
 | Scrape run log | `data/jobs.db` → table `runs`; `data/exports/last-scrape.json` |
 | Ranked shortlist + digest | `data/exports/ranked.json`, `data/exports/ranked.md` |
+| All-jobs HTML viewer | `data/exports/jobs.html` (auto-regenerated after scrape/rank; open with `bun src/cli.ts dashboard`) |
 | Application packets | `data/exports/applications/<job-id>/` (`jd.txt`, tailored `resume.pdf`, `resume.json`, `context.json`) |
 | Applications / events | `data/jobs.db` → tables `applications`, `events` |
 
@@ -79,7 +91,30 @@ Cross-source duplicates are merged with `dedupe_key = company::title::city`; eve
 
 Other hard skips: senior/manager title, non-tech title, batch years excluding 2027/2028, >2 years experience, onsite outside Bengaluru, deadline passed. Shortlist threshold default **55**.
 
+**Fraud / quality guard (`fraud_filter` in `config/scoring.json`):**
+- Hard-skips listings whose title/description/compensation matches scam signals (registration/security/training/joining/processing fee, deposit, "pay for training", guaranteed job/placement, no interview required, WhatsApp/Telegram-only contact, data-entry/typing WFH, easy money…).
+- Startup boards must name the company (`company not identified (unverified listing)` otherwise).
+- Trusted startup boards get a confidence boost & reason: **YC Work at a Startup** (1.0), **Wellfound** (0.9), **Instahyre** (0.85), **Startup Jobs** (0.8); jobs whose apply link is a company ATS/careers page get a `Company ATS/careers link` reason.
+- Approximate FX conversion: USD ×85, EUR ×90, GBP ×105 so global remote internships (YC/Wellfound) compare against the ₹20k/month floor.
+
 Outputs: `data/exports/ranked.md` (top 30 full entries) and `data/exports/ranked.json` (`shortlist[]` with `rank`, `id`, `score`, `stipend_monthly`, reasons, gaps).
+
+## Viewing all jobs (HTML dashboard)
+
+Every scrape and rank rebuilds a self-contained HTML viewer: **`data/exports/jobs.html`** (no server or internet needed — all ~10k jobs embedded).
+
+```bash
+bun src/cli.ts dashboard           # regenerate + open in the right-side terminal-browser pane
+bun src/cli.ts dashboard --no-open # regenerate the file only
+```
+
+What it gives you:
+- Header stats: total jobs, shortlisted, paid internships ≥ ₹20k, prepared, applied.
+- Search across title, company, location, skills and description.
+- One-click views: **All** · **Shortlisted** · **Paid internships** · **Applied / prepared**.
+- Filters: source, type (internship/job), location bucket (Bengaluru / Remote-WFH / Other), sort (score, rank, stipend, newest, company, title), load-more pagination (60 at a time).
+- Each card: rank/score/status badges, location + work mode, stipend, matched skills, ranking reasons + gaps, description expander, direct apply link, source link, and the job id for `/apply <id>`.
+- You can also open `data/exports/jobs.html` directly in Chrome/Safari.
 
 ---
 
@@ -106,7 +141,9 @@ JOB_EMAIL=you@gmail.com
 JOB_PASSWORD=your-app-password
 ```
 
-When a job page requires login, run:
+When a job page requires login, just **log in manually in the browser pane on the right** — the terminal-browser session persists across `/apply` runs on Naukri, Indeed, LinkedIn, Wellfound, etc.
+
+Optional helper (uses the `.env` entries):
 
 ```bash
 bun src/cli.ts login naukri     # or linkedin | unstop | internshala
@@ -155,17 +192,18 @@ Update `master.json` whenever your resume changes; ranking skills and all future
 Jobs/
 ├── README.md                    this file
 ├── .env / .env.example          login credentials (git-ignored, chmod 600) + guardrail comments
-├── package.json                 bun scripts (scrape, rank, apply, record, login, doctor, sources)
+├── package.json                 bun scripts (scrape, rank, apply, record, login, dashboard, doctor, sources)
 ├── config/                      profile, sources, companies, scoring, allowlist
 ├── docs/SOURCES.md              generated source registry (websites + methods)
 ├── resume/                      master resume + Typst template + tailor/build scripts
 ├── src/
-│   ├── cli.ts                   entrypoint (scrape | rank | apply | record | login | browser-open | sources | doctor)
-│   ├── scrape.ts                parallel scrape orchestrator
+│   ├── cli.ts                   entrypoint (scrape | rank | apply | record | login | dashboard | browser-open | sources | doctor)
+│   ├── scrape.ts                parallel HTTP scrape + sequential browser sources
 │   ├── rank.ts                  scoring engine + paid-internship filter + digest
+│   ├── html.ts                  generates data/exports/jobs.html (all-jobs dashboard)
 │   ├── apply.ts                 browser open + JD fetch + application packet + record
-│   ├── login.ts                 .env-based login helper (known domains, no secret printing)
-│   ├── connectors/              applynest, ats (greenhouse/lever/ashby/smartrecruiters/workable), internshala, unstop, naukri
+│   ├── login.ts                 optional .env-based login helper (manual login in pane is default)
+│   ├── connectors/              applynest, ats, internshala, unstop, naukri, indeed, foundit, freshersworld, remoteok, remotive, yc, wellfound, instahyre, startupjobs, linkedin
 │   └── lib/                     db, browser (terminal-browser + rex right split), http, text, skills, stipend, env, config
 ├── ops/browser-pane.sh          ensure right-side browser pane directly from shell
 ├── .pi/skills/                  jobs-scrape, jobs-rank, jobs-apply (skills)
@@ -176,7 +214,7 @@ Jobs/
 
 ## Notes / limits
 
-- Scraping all enabled sources takes ~25 s without browser, ~35 s more for Naukri's 6 queries × 2 pages; be polite, don't loop it continuously.
-- Naukri job cards don't include full descriptions; the full JD is loaded in the browser at `/apply` time (and the tailored resume is built from what's stored — you can paste a fuller JD and re-run `resume/tailor.ts` if needed).
+- Scraping all enabled sources: HTTP sources run in parallel (~25 s), then browser sources (Naukri, Indeed, Foundit, YC, Instahyre, Startup Jobs) run sequentially in the right-side browser pane (~2–3 min total). Be polite, don't loop it continuously.
+- Naukri/Indeed cards don't include full descriptions; the full JD is loaded in the browser at `/apply` time (and the tailored resume is built from what's stored — you can paste a fuller JD and re-run `resume/tailor.ts` if needed).
 - `data/jobs.db` is ~100 MB after a full scrape of 9.5k jobs (raw JSON stored for every listing). Safe to delete and rebuild with `/scrape` + `/rank`.
-- Disabled sources: LinkedIn, Wellfound, YC, Workday per-company adapters.
+- Disabled sources: LinkedIn (log in manually in the pane, then enable), Workday per-company adapters, Workable boards.

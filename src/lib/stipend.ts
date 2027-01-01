@@ -18,6 +18,9 @@ export function parseMonthlyStipend(input: unknown): number | null {
 	if (/^duration/i.test(raw) || /^\s*\d+\s*months?\s*$/i.test(raw)) return null;
 
 	const annual = /(\/\s*(year|yr|annum)|per\s+(year|annum)|\bp\.?a\.?\b|lpa\b|per\s+annum)/.test(s);
+	const isUsd = /\$|\busd\b|us\$/i.test(raw);
+	const isEur = /€|\beur\b/i.test(raw);
+	const isGbp = /£|\bgbp\b/i.test(raw);
 
 	const nums: number[] = [];
 	const re = /(\d+(?:\.\d+)?)\s*(k|lpa|lakhs?|lacs?|l|cr|crores?)?(?![a-z])/g;
@@ -43,5 +46,9 @@ export function parseMonthlyStipend(input: unknown): number | null {
 
 	let max = Math.max(...nums);
 	if (annual) max = max / 12;
+	// Approximate FX so global internships (e.g. YC/Wellfound USD amounts) compare to the INR floor.
+	if (isUsd) max *= 85;
+	else if (isEur) max *= 90;
+	else if (isGbp) max *= 105;
 	return Math.round(max);
 }

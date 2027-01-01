@@ -17,6 +17,7 @@ Writes and updates:
 
 - `data/exports/ranked.md` — readable digest (top 30 full entries)
 - `data/exports/ranked.json` — `shortlist[]` (ordered; `#N` rank used by `/apply N`) + `skipped_sample[]` + stats + `filters`
+- `data/exports/jobs.html` — all-jobs HTML viewer (search/filters/apply links), opened with `bun src/cli.ts dashboard`
 - DB `jobs.score`, `jobs.verdict` (`shortlisted` / `skip`), `jobs.reasons_json`, `jobs.gaps_json`, `jobs.ranked_at`
 
 ## After running
@@ -59,7 +60,7 @@ Weighted 0–100 from profile in `config/profile.json` + `resume/master.json`:
 | freshness | 5 | ≤7 days full, decays to 60 days; unknown date neutral |
 | source | 5 | Company ATS boards > ApplyNest > Internshala/Unstop/Naukri |
 
-Other hard skips: senior/manager title, non-tech title, batch years excluding 2027/2028 (unspecified = neutral), >2 years experience, onsite outside Bengaluru, deadline passed, not a tech role. Shortlist threshold: `shortlist_threshold` (55).
+Other hard skips: senior/manager title, non-tech title, batch years excluding 2027/2028, >2 years experience, onsite outside Bengaluru, deadline passed, **suspicious/fraud postings** (fee/deposit/WhatsApp-Telegram-only signals via `fraud_filter` in `config/scoring.json`), and startup-board listings without a company name. Trusted startup boards (YC, Wellfound, Instahyre, Startup Jobs) get a confidence boost and a `Verified startup board` reason; company ATS apply links get a `Company ATS/careers link` reason. Shortlist threshold: `shortlist_threshold` (55).
 
 Tune only with the user's agreement:
 - `config/scoring.json` — weights, keywords, threshold, `internship_filter`, source confidence

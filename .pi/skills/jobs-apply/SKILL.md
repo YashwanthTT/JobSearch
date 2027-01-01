@@ -34,7 +34,8 @@ If no browser pane exists, it creates one on the right with `rex split --split=r
 terminal-browser action --browser <KEY> --tab <TAB> -- snapshot
 ```
 
-- If **login** is required: run `bun src/cli.ts login <naukri|linkedin|unstop|internshala>` (uses `Jobs/.env`; never prints the credentials). Wait, then `snapshot` again. If login did not complete manually finish it in the browser pane on the right (the session persists). **Never** read `.env` into chat, echo it, paste passwords into tools/commands, or ask the user to type a password in chat.
+- If **login** is required: ask the user to log in directly in the browser pane on the right (they type their own credentials there — never ask for passwords in chat, never read `.env` into the conversation). Wait until they confirm or until the login wall disappears (re-check with `get url` / `eval "document.body.innerText"`), then `snapshot` again. The terminal-browser session persists across `/apply` runs, so the user only logs in once per site (Naukri, Indeed, LinkedIn, Wellfound, etc.).
+  - Optional helper: `bun src/cli.ts login <naukri|linkedin|unstop|internshala>` can automate the login from `Jobs/.env`; never print those values. Manual login in the pane is the default when `.env` is not filled.
 - If **captcha / OTP / 2FA / security check**: stop and ask the user to complete it in the pane. Never bypass or automate it.
 - If loading: `terminal-browser action --browser <KEY> --tab <TAB> -- wait 2000` then re-snapshot.
 
@@ -79,7 +80,8 @@ Rules:
 ## Guardrails
 
 - One application per invoked link/job. Never batch-submit jobs the user did not ask for in `/apply`.
-- `.env` credentials: only via `bun src/cli.ts login <site>`; known domains only (naukri.com, linkedin.com, unstop.com, internshala.com); never print/log/share them; never send them anywhere else.
+- `.env` credentials (optional): only via `bun src/cli.ts login <site>`; known domains only (naukri.com, linkedin.com, unstop.com, internshala.com); never print/log/share them; never send them anywhere else.
+- The user logs in manually in the right-side browser pane on job sites; the session persists. Never ask for passwords in chat.
 - Stop conditions: captcha, OTP/2FA, login wall that `login` cannot finish, assessment/coding test, payment, custom essay needing judgment, ambiguous required questions, duplicate-application warnings, account/credit-card fields.
 - Never enter false info or fake documents; never modify `config/allowlist.json` or enable auto-submit without the user asking.
 - Record every submission via `bun src/cli.ts record` (updates `jobs.status` to `applied` and `applications`).

@@ -239,6 +239,54 @@ export async function navigateTab(browserKey: string, tabId: number, url: string
 	return tabId;
 }
 
+export async function waitForSelector(
+	browserKey: string,
+	tabId: number,
+	selector: string,
+	timeoutMs = 15_000,
+): Promise<number> {
+	const deadline = Date.now() + timeoutMs;
+	let count = 0;
+	while (Date.now() < deadline) {
+		try {
+			count = Number(
+				evalJson<number>(
+					browserKey,
+					tabId,
+					`JSON.stringify(document.querySelectorAll(${JSON.stringify(selector)}).length)`,
+				),
+			);
+			if (count > 0) return count;
+		} catch {
+			// page may still be navigating
+		}
+		await sleep(700);
+	}
+	return count;
+}
+
+export interface PageSnapshotInfo {
+	url: string;
+	title: string;
+	body: string;
+}
+
+export function browserPageInfo(browserKey: string, tabId: number): PageSnapshotInfo {
+	try {
+		const info = evalJson<any>(
+			browserKey,
+			tabId,
+			"JSON.stringify({url:location.href,title:document.title,body:(document.body.innerText||'').slice(0,600)})",
+		);
+		if (info && typeof info === "object") {
+			return { url: String(info.url ?? ""), title: String(info.title ?? ""), body: String(info.body ?? "") };
+		}
+	} catch {
+		// ignore
+	}
+	return { url: "", title: "", body: "" };
+}
+
 export function markBrowserDone(browserKey: string): void {
 	runSync(["terminal-browser", "action", "done"]);
 }

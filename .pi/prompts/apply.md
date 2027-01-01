@@ -11,7 +11,7 @@ Target: `$@`
 3. Drive the browser only with `terminal-browser action --browser <KEY> --tab <TAB> -- <command>`:
    - `snapshot` to inspect; `fill`, `click`, `select`, `check`, `upload`, `press`, `wait`, `eval`, `get url` as needed.
    - Fill truthful values from `config/profile.json` and `resume/master.json`; upload the packet's `resume_pdf`.
-   - Login needed → run `bun src/cli.ts login <naukri|linkedin|unstop|internshala>` (reads `Jobs/.env`, never prints secrets). Never read/echo `.env` or ask for passwords in chat. If OTP/captcha/security check appears, stop and ask the user to finish it in the pane.
+   - Login needed → ask the user to log in directly in the browser pane on the right (they handle credentials there; never ask for passwords in chat or read/echo `.env`). The session persists across applications. If OTP/captcha/security check appears, stop and ask the user to finish it in the pane. (Optional helper: `bun src/cli.ts login <site>` uses `Jobs/.env`.)
    - Stop and ask the user on ambiguous required fields or substantive custom essay questions; never invent answers.
 4. Review the filled form, submit, wait for and verify the confirmation page/text.
 5. Record: `bun src/cli.ts record <job-id> --confirmation "<confirmation text or url>" --notes "<follow-up notes>"`.
