@@ -2,25 +2,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { scrapeApplynest } from "./connectors/applynest";
 import { scrapeAts } from "./connectors/ats";
-import { scrapeFoundit } from "./connectors/foundit";
-import { scrapeFreshersworld } from "./connectors/freshersworld";
-import { scrapeHimalayas } from "./connectors/himalayas";
 import { scrapeIndeed } from "./connectors/indeed";
-import { scrapeInstahyre } from "./connectors/instahyre";
 import { scrapeInternshala } from "./connectors/internshala";
-import { scrapeJobicy } from "./connectors/jobicy";
-import { scrapeLinkedin } from "./connectors/linkedin";
 import { scrapeNaukri } from "./connectors/naukri";
-import { scrapeRemotive } from "./connectors/remotive";
-import { scrapeRemoteOk } from "./connectors/remoteok";
-import { scrapeStartupJobs } from "./connectors/startupjobs";
-import { scrapeUnstop } from "./connectors/unstop";
 import { scrapeWellfound } from "./connectors/wellfound";
-import { scrapeYc } from "./connectors/yc";
 import { loadScoring, loadSourcesConfig } from "./lib/config";
 import { ensureDataDirs, finishRun, markStaleJobs, openDb, startRun, upsertJobs } from "./lib/db";
-import { pruneRawDirs } from "./lib/maintenance";
-import { markInterruptedRuns } from "./lib/maintenance";
+import { markInterruptedRuns, pruneRawDirs } from "./lib/maintenance";
 import { EXPORT_DIR, RAW_DIR } from "./lib/paths";
 import { clean } from "./lib/text";
 
@@ -31,23 +19,12 @@ const CONNECTORS: Record<string, (source: any) => Promise<RawJob[]>> = {
 	applynest: scrapeApplynest,
 	ats: scrapeAts,
 	internshala: scrapeInternshala,
-	unstop: scrapeUnstop,
-	freshersworld: scrapeFreshersworld,
-	remoteok: scrapeRemoteOk,
-	remotive: scrapeRemotive,
-	jobicy: scrapeJobicy,
-	himalayas: scrapeHimalayas,
 	wellfound: scrapeWellfound,
 	naukri: scrapeNaukri,
 	indeed: scrapeIndeed,
-	foundit: scrapeFoundit,
-	yc: scrapeYc,
-	instahyre: scrapeInstahyre,
-	startupjobs: scrapeStartupJobs,
-	linkedin: scrapeLinkedin,
 };
 
-const BROWSER_CONNECTORS = new Set(["naukri", "indeed", "foundit", "yc", "instahyre", "startupjobs", "linkedin"]);
+const BROWSER_CONNECTORS = new Set(["naukri", "indeed"]);
 
 export interface ScrapeOptions {
 	sources?: string[];

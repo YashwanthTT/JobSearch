@@ -1,4 +1,4 @@
-import { acquireScrapeTab, extractPage, markBrowserDone, navigateTab, type BrowserSession } from "../lib/browser";
+import { acquireScrapeTab, extractPage, markBrowserDone, navigateTab } from "../lib/browser";
 import { sleep } from "../lib/http";
 import { clean, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";

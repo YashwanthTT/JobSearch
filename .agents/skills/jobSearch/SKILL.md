@@ -1,6 +1,6 @@
 ---
-name: jobSearch
-description: Search and fetch job openings (ApplyNest, Internshala, Unstop, Naukri, Indeed, Foundit, Freshersworld, RemoteOK, Remotive, YC, Wellfound, Instahyre, Startup Jobs, company ATS boards) into the local deduped job database and rank PAID internships (stipend above ₹20,000/month) for Yashwanth (3rd-year/6th-sem B.Tech CSE, 2028 grad) by fit, eligibility, location (Bengaluru or remote/WFH) and freshness, showing only newly shortlisted jobs (delta digest). Use when asked to find/search/scrape/fetch/refresh jobs, rank/score/shortlist jobs, show the daily digest, add/repair a source, or run job search.
+name: job-search
+description: Search and fetch job openings (ApplyNest, Internshala, Unstop, Naukri, Indeed, Foundit, Freshersworld, RemoteOK, Remotive, Jobicy, Himalayas, YC, Wellfound, Instahyre, Startup Jobs, company ATS boards) into the local deduped job database and rank PAID internships (stipend above ₹20,000/month) for Yashwanth (3rd-year/6th-sem B.Tech CSE, 2028 grad) by fit, eligibility, location (Bengaluru or remote/WFH) and freshness, showing only newly shortlisted jobs (delta digest). Use when asked to find/search/scrape/fetch/refresh jobs, rank/score/shortlist jobs, show the daily digest, add/repair a source, or run job search.
 ---
 
 # Job Search skill (fetch + dedupe + rank + digest)
@@ -9,7 +9,7 @@ Run everything from the Jobs project root (`/Users/yashwanth/Developer/Portfolio
 
 ## Browser policy (important)
 
-- **Do not open the browser to search/fetch jobs when HTTP works.** All HTTP/API sources (ApplyNest, Internshala, Unstop, company ATS boards, Freshersworld, RemoteOK, Remotive, Wellfound) must be fetched over plain HTTP — never launch `terminal-browser` for them.
+- **Do not open the browser to search/fetch jobs when HTTP works.** All HTTP/API sources (ApplyNest, Internshala, Unstop, company ATS boards, Freshersworld, RemoteOK, Remotive, Jobicy, Himalayas, Wellfound) must be fetched over plain HTTP — never launch `terminal-browser` for them.
 - Use the right-side `terminal-browser` pane **only** for sources that cannot be fetched over HTTP (Naukri, Indeed, Foundit, YC, Instahyre, Startup Jobs, LinkedIn) or when the user explicitly asks for an interactive browser search.
 - The browser is used **fully for applying** — see the separate `jobApply` skill (`.agents/skills/jobApply/SKILL.md`).
 - Never bypass captcha/login walls; stop and report.
@@ -37,7 +37,9 @@ bun src/cli.ts rank --all --top 15         # full shortlist top list (only when 
 bun src/cli.ts rank --peek                 # show delta without marking those jobs as seen
 bun src/cli.ts digest                      # reprint delta from the last ranking without re-ranking
 bun src/cli.ts dedupe                      # re-run duplicate-opening merge
-bun src/cli.ts doctor                      # check config/DB/browser
+bun src/cli.ts cleanup --vacuum            # prune old raw dumps, fix interrupted runs, optimize DB
+bun src/cli.ts cleanup --prune-non-internships --vacuum  # drop non-internship rows (keeps applied/prepared/closed)
+bun src/cli.ts doctor                      # check config/DB/integrity/browser
 bun src/cli.ts sources --write-doc         # regenerate docs/SOURCES.md from config/sources.json
 ```
 
@@ -67,6 +69,8 @@ For a normal "search jobs" request use `bun src/cli.ts daily` (or `daily --no-br
 - Existing DB duplicates were merged by migration (`bun src/cli.ts dedupe` re-runs the merge safely).
 - Jobs not seen in scrapes for `staleness.stale_after_days` (default 14, `config/scoring.json`) are marked `stale` and skipped in ranking; if they reappear they become `new` again. Aging is per-source, so a headless `--no-browser` run never stales browser-only sources.
 - `upsertJobs` reports `inserted` (new), `updated` (meaningful change only) and `unchanged` (seen again, nothing changed) — a daily repeat scrape is mostly `unchanged`.
+- Matching signals: canonical company+title key, same `source+source_id`, same canonical apply URL at the same company (tracking params stripped), and same normalized description hash at the same company (long descriptions only).
+- **Internship-only ingestion**: `scoring.ingest.only_internships` (default true) filters non-internships at fetch time (raw `filtered` count in scrape stats) so the DB stays small and ranking fast. Toggle only if the user asks to store full-time roles too.
 
 ## What gets scraped (registry: `config/sources.json`, human doc: `docs/SOURCES.md`)
 
@@ -81,7 +85,9 @@ For a normal "search jobs" request use `bun src/cli.ts daily` (or `daily --no-br
 | `unstop` | Public API `unstop.com/api/public/opportunity/search-result?opportunity=internships` — recent pages, tech-filtered (HTTP) | `src/connectors/unstop.ts` |
 | `freshersworld` | Server-rendered HTML cards (internship/IT/latest, HTTP) | `src/connectors/freshersworld.ts` |
 | `remoteok` | Public JSON API (`remoteok.com/api`, HTTP) | `src/connectors/remoteok.ts` |
-| `remotive` | Public JSON API (`remotive.com/api/remote-jobs?search=…`, HTTP) | `src/connectors/remotive.ts` |
+| `remotive` | Public JSON API single request (`remotive.com/api/remote-jobs?limit=100`, HTTP; Remotive blocks >2 req/min) | `src/connectors/remotive.ts` |
+| `jobicy` | Public JSON API (`jobicy.com/api/v2/remote-jobs?count=100`, HTTP, keyless, last 7 days) | `src/connectors/jobicy.ts` |
+| `himalayas` | Public JSON API (`himalayas.app/jobs/api?limit=20`, HTTP, keyless, 24h cache) | `src/connectors/himalayas.ts` |
 | `wellfound` | Public role pages over HTTP — embedded Apollo JSON (`__NEXT_DATA__`) | `src/connectors/wellfound.ts` |
 | `naukri` | **Browser-required**: right-side `terminal-browser` pane → DOM extraction of `.srp-jobtuple-wrapper` cards | `src/connectors/naukri.ts` |
 | `indeed` | **Browser-required**: Indeed India DOM extraction of `div.job_seen_beacon` (5 queries × 2 pages, Bengaluru) | `src/connectors/indeed.ts` |
@@ -95,7 +101,7 @@ Disabled/planned (documented in `config/sources.json`): Workable boards, Workday
 
 ## Where data is saved
 
-- **Raw payloads**: `data/raw/<timestamp>/<source>.jsonl` (one JSON per line, full raw records).
+- **Raw payloads**: `data/raw/<timestamp>/<source>.jsonl` (one JSON per line). Auto-pruned: newer than `storage.raw_retention_days` (14) and at most `storage.max_raw_runs` (10) runs, newest 3 always kept.
 - **Normalized + deduped jobs**: SQLite `data/jobs.db` table `jobs` (unique `dedupe_key = company::title`; locations and cross-source duplicates merge and keep `sources_json`).
 - **Run log**: DB table `runs` and `data/exports/last-scrape.json`.
 - **Daily delta**: `data/exports/digest.md` / `digest.json` + `data/exports/last-daily.json` (DB `digest_seen` tracks what was already shown).
@@ -183,3 +189,5 @@ Tune only with the user's agreement:
 - One command: `bun src/cli.ts daily [--no-browser] [--quiet] [--top N]` → fetch all enabled sources, dedupe, rank, and print **only** shortlisted jobs not seen in any previous digest. Nothing new prints a single line (or nothing with `--quiet`). Full shortlist stays in `data/exports/ranked.md`.
 - Schedule: `bun src/cli.ts schedule --time 08:00 --install` writes `ops/daily.sh` and installs a macOS LaunchAgent that runs `daily --no-browser --quiet` (HTTP sources only; browser sources need an active Rex browser pane). `--status` / `--uninstall` manage it.
 - When invoked from cron/launchd the log is `data/exports/daily.log`; `data/exports/last-daily.json` holds the latest counts.
+- **Health & cleanup**: `bun src/cli.ts doctor` checks DB integrity, duplicate keys, interrupted runs, .env, config; `bun src/cli.ts cleanup [--days N] [--vacuum] [--prune-non-internships] [--dry-run] [--json]` prunes raw dumps, marks crashed runs `interrupted`, optionally drops untouched non-internship rows, optimizes/vacuums SQLite.
+- **Speed**: HTTP sources run in parallel; browser sources run sequentially (sync browser actions would otherwise starve HTTP) each in its own persisted tab (`.state/scrape-tabs.json`); browser pages use one eval per page instead of polling spawns; ATS boards use `mapLimit`; ranking omits `raw_json` and skips rewriting ranked files/HTML when the shortlist is unchanged.

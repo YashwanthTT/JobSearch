@@ -17,18 +17,6 @@ export const SITE_LOGINS: Record<string, SiteLogin> = {
 		domains: ["naukri.com"],
 		envPrefix: "NAUKRI",
 	},
-	linkedin: {
-		key: "linkedin",
-		loginUrl: "https://www.linkedin.com/login",
-		domains: ["linkedin.com"],
-		envPrefix: "LINKEDIN",
-	},
-	unstop: {
-		key: "unstop",
-		loginUrl: "https://unstop.com/login",
-		domains: ["unstop.com"],
-		envPrefix: "UNSTOP",
-	},
 	internshala: {
 		key: "internshala",
 		loginUrl: "https://internshala.com/login/user",

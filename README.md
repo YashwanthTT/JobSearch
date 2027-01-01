@@ -20,6 +20,7 @@ bun src/cli.ts rank --all  # full shortlist top list (when you want to browse)
 bun src/cli.ts digest      # re-print delta without re-ranking
 bun src/cli.ts tabs        # list each application's dedicated browser tab + status
 bun src/cli.ts dedupe      # re-run duplicate-opening merge (company + normalized title)
+bun src/cli.ts cleanup --vacuum   # prune old raw dumps, fix interrupted runs, optimize DB (add --prune-non-internships to drop unused non-intern rows)
 bun src/cli.ts schedule --time 08:00 --install   # macOS launchd daily job (no-browser, quiet)
 bun src/cli.ts dashboard   # rebuild + open data/exports/jobs.html (all-jobs viewer)
 bun src/cli.ts apply "<job-link>"   # opens a NEW labeled tab for this job, builds packet, applies
@@ -53,7 +54,9 @@ Full registry: **`config/sources.json`** · readable doc: **`docs/SOURCES.md`** 
 | **Foundit India** (`foundit.in`, ex-Monster) | Browser pane DOM extraction (client-rendered results, `.cardContainer`) — company apply links captured | ✅ |
 | **Freshersworld** | Server-rendered HTML job cards — internship category + IT/software + latest jobs | ✅ |
 | **RemoteOK** | Public JSON API (`remoteok.com/api`) — latest remote jobs worldwide | ✅ |
-| **Remotive** | Public JSON API (`remotive.com/api/remote-jobs?search=…`) — remote roles across 5 query terms | ✅ |
+| **Remotive** | Public JSON API single request (`remotive.com/api/remote-jobs?limit=100`) — respects Remotive's 2 req/min limit | ✅ |
+| **Jobicy** | Public JSON API (`jobicy.com/api/v2/remote-jobs?count=100`) — keyless remote jobs (last 7 days) | ✅ |
+| **Himalayas** | Public JSON API (`himalayas.app/jobs/api?limit=20`) — keyless remote jobs, 20/request | ✅ |
 | **Y Combinator — Work at a Startup** | Browser pane DOM extraction of YC startup job cards (`/jobs/<id>`: company, title, Internship/Full-time, location, salary) | ✅ |
 | **Wellfound** (ex-AngelList) | Public role pages over HTTP — embedded Apollo JSON (`__NEXT_DATA__`), company names from StartupResult refs | ✅ |
 | **Instahyre** | Browser pane, structured data from page Angular scope — Indian startup jobs | ✅ |
@@ -65,7 +68,7 @@ Full registry: **`config/sources.json`** · readable doc: **`docs/SOURCES.md`** 
 
 | What | Path |
 |---|---|
-| Raw scraped payloads | `data/raw/<timestamp>/<source>.jsonl` |
+| Raw scraped payloads | `data/raw/<timestamp>/<source>.jsonl` (auto-pruned to `storage.raw_retention_days` + `max_raw_runs`) |
 | Normalized, deduped jobs | `data/jobs.db` → table `jobs` |
 | Scrape run log | `data/jobs.db` → table `runs`; `data/exports/last-scrape.json` |
 | Ranked shortlist (full) | `data/exports/ranked.json`, `data/exports/ranked.md` |
@@ -232,6 +235,8 @@ Jobs/
 
 - Scraping all enabled sources: HTTP sources run in parallel (~25 s), then browser sources (Naukri, Indeed, Foundit, YC, Instahyre, Startup Jobs) run sequentially in the right-side browser pane (~2–3 min total). Be polite, don't loop it continuously.
 - **Daily automation (token-light):** `bun src/cli.ts daily` scrapes, dedupes, ranks and prints only shortlisted jobs not shown in a previous digest — repeated runs show a single `0 new` line (or nothing with `--quiet`). Install a headless daily LaunchAgent with `bun src/cli.ts schedule --time 08:00 --install` (runs `daily --no-browser --quiet`, log `data/exports/daily.log`). Browser sources still run when you invoke `bun src/cli.ts daily` inside Rex.
+- **Internship-only ingestion & cleanup**: `scoring.ingest.only_internships` (default true) filters non-internships at fetch time; `config/sources.json` queries cover all SWE tracks (AI/ML, data, cloud/DevOps/SRE, cybersecurity, QA, mobile, web/full-stack). `cleanup --vacuum` prunes raw dumps and optimizes SQLite; `--prune-non-internships` removes untouched full-time rows while keeping applied/prepared/closed jobs.
+- **Health check**: `bun src/cli.ts doctor` verifies config, resume, `.env` mode, DB integrity (`PRAGMA quick_check`), duplicate keys, interrupted runs and browser pane.
 - Naukri/Indeed cards don't include full descriptions; the full JD is loaded in the browser at `jobApply` time (and the tailored resume is built from what's stored — you can paste a fuller JD and re-run `resume/tailor.ts` if needed).
 - `data/jobs.db` is ~100 MB after a full scrape of 9.5k jobs (raw JSON stored for every listing). Safe to delete and rebuild with `bun src/cli.ts scrape` + `rank`.
 - Disabled sources: LinkedIn (log in manually in the pane, then enable), Workday per-company adapters, Workable boards.

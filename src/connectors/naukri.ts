@@ -1,10 +1,4 @@
-import {
-	acquireScrapeTab,
-	extractPage,
-	markBrowserDone,
-	navigateTab,
-	type BrowserSession,
-} from "../lib/browser";
+import { acquireScrapeTab, extractPage, markBrowserDone, navigateTab } from "../lib/browser";
 import { sleep } from "../lib/http";
 import { clean, slugify, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";
@@ -41,23 +35,6 @@ function isBlockedPage(title: string, url: string, bodySnippet: string): string 
 	if (/captcha|are you a robot|verify you are human|access denied|attention required/.test(hay)) return "captcha";
 	if (/\/login|\/nlogin|sign in to continue|login to continue/.test(hay)) return "login wall";
 	return null;
-}
-
-async function waitForCards(session: BrowserSession, timeoutMs: number): Promise<number> {
-	const deadline = Date.now() + timeoutMs;
-	let count = 0;
-	while (Date.now() < deadline) {
-		try {
-			count = Number(
-				evalJson<number>(session.browserKey, session.tabId, "document.querySelectorAll('.srp-jobtuple-wrapper').length"),
-			);
-			if (count > 0) return count;
-		} catch {
-			// page might be mid-navigation
-		}
-		await sleep(250);
-	}
-	return count;
 }
 
 function mapCard(card: any): RawJob | null {

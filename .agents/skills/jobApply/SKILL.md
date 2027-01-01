@@ -1,5 +1,5 @@
 ---
-name: jobApply
+name: job-apply
 description: Apply to the exact job link (or links/ranked job) the user gives, end-to-end through the right-side terminal-browser — opens the page, builds a tailored resume packet from the page JD, fills and submits the application, clicks Continue with Google when a login wall appears (user is already logged in; Gmail verification detail comes from the user-opened Gmail), and records it. Use when asked to apply to a job link, fill a job application, or apply to multiple links (via subagents).
 ---
 

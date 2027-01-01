@@ -57,7 +57,7 @@ export function slugify(input: unknown): string {
 }
 
 const TITLE_SUFFIX =
-	/-(intern|interns|internship|internships|summer-intern|summer-internship|fresher|trainee|graduate-trainee|graduate-engineer-trainee|apprentice|remote|wfh|work-from-home|work-from-office|onsite|hybrid|20[2-3]\d)$/;
+	/-(intern|interns|internship|internships|summer-intern|summer-internship|summer|fresher|trainee|graduate-trainee|graduate-engineer-trainee|apprentice|remote|wfh|work-from-home|work-from-office|onsite|hybrid|20[2-3]\d)$/;
 const TITLE_LOCATION_TAG =
 	/^\s*(remote|wfh|work from home|work from office|hybrid|onsite|on-site|bengaluru|bangalore|bengalooru|hyderabad|pune|mumbai|chennai|delhi|ncr|gurgaon|gurugram|noida|kolkata|ahmedabad|jaipur|kochi|coimbatore|india|pan india|anywhere)\s*$/i;
 

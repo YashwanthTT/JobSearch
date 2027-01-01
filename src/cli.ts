@@ -61,7 +61,7 @@ function usage(): void {
       One-shot automation: scrape → rank → print ONLY new shortlisted jobs (delta digest).
       Nothing new = a single line (or zero output with --quiet), so daily runs cost ~0 tokens.
 
-  bun src/cli.ts scrape [--source applynest,ats_greenhouse,internshala,unstop,naukri] [--no-browser] [--verbose]
+  bun src/cli.ts scrape [--source applynest,ats_greenhouse,internshala,naukri] [--no-browser] [--verbose]
       Scrape enabled job sources, dedupe into data/jobs.db (no duplicate openings), age out stale ones.
 
   bun src/cli.ts rank [--top 10] [--all] [--peek] [--json]
@@ -92,7 +92,7 @@ function usage(): void {
       Generate data/exports/jobs.html (all jobs viewer with search/filters) and open it in the
       right-side terminal-browser pane unless --no-open is passed.
 
-  bun src/cli.ts login <naukri|linkedin|unstop|internshala|url>
+  bun src/cli.ts login <naukri|internshala|url>
       Log in to a supported job portal using credentials from Jobs/.env. Never prints secrets;
       known domains only; stops on captcha/OTP; deletes the transient browser auth profile.
 

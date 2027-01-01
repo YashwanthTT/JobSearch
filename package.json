@@ -12,6 +12,7 @@
     "rank:all": "bun src/cli.ts rank --all",
     "digest": "bun src/cli.ts digest",
     "dedupe": "bun src/cli.ts dedupe",
+    "cleanup": "bun src/cli.ts cleanup",
     "tabs": "bun src/cli.ts tabs",
     "schedule": "bun src/cli.ts schedule",
     "apply": "bun src/cli.ts apply",
@@ -20,6 +21,7 @@
     "dashboard": "bun src/cli.ts dashboard",
     "sources": "bun src/cli.ts sources",
     "sources:doc": "bun src/cli.ts sources --write-doc",
-    "doctor": "bun src/cli.ts doctor"
+    "doctor": "bun src/cli.ts doctor",
+    "test": "bun test"
   }
 }
