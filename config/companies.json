@@ -1,0 +1,391 @@
+{
+  "updated": "2027-01-01",
+  "notes": "Verified live on 2027-01-01 (public JSON boards, >=1 posting). Polled by the ATS connector. priority 1=India-focused, 2=global with India/remote roles.",
+  "companies": [
+    {
+      "name": "Meesho",
+      "ats": "lever",
+      "slug": "meesho",
+      "priority": 1,
+      "careers_url": "https://jobs.lever.co/meesho"
+    },
+    {
+      "name": "CRED",
+      "ats": "lever",
+      "slug": "cred",
+      "priority": 1,
+      "careers_url": "https://jobs.lever.co/cred"
+    },
+    {
+      "name": "Paytm",
+      "ats": "lever",
+      "slug": "paytm",
+      "priority": 1,
+      "careers_url": "https://jobs.lever.co/paytm"
+    },
+    {
+      "name": "FamPay",
+      "ats": "lever",
+      "slug": "fampay",
+      "priority": 1,
+      "careers_url": "https://jobs.lever.co/fampay"
+    },
+    {
+      "name": "Groww",
+      "ats": "greenhouse",
+      "slug": "groww",
+      "priority": 1,
+      "careers_url": "https://boards.greenhouse.io/groww"
+    },
+    {
+      "name": "Slice",
+      "ats": "greenhouse",
+      "slug": "slice",
+      "priority": 1,
+      "careers_url": "https://boards.greenhouse.io/slice"
+    },
+    {
+      "name": "Swiggy",
+      "ats": "smartrecruiters",
+      "slug": "swiggy",
+      "priority": 1,
+      "careers_url": "https://jobs.smartrecruiters.com/swiggy"
+    },
+    {
+      "name": "Freshworks",
+      "ats": "smartrecruiters",
+      "slug": "freshworks",
+      "priority": 1,
+      "careers_url": "https://jobs.smartrecruiters.com/freshworks"
+    },
+    {
+      "name": "Unacademy",
+      "ats": "smartrecruiters",
+      "slug": "unacademy",
+      "priority": 1,
+      "careers_url": "https://jobs.smartrecruiters.com/unacademy"
+    },
+    {
+      "name": "Zscaler",
+      "ats": "greenhouse",
+      "slug": "zscaler",
+      "priority": 1,
+      "careers_url": "https://boards.greenhouse.io/zscaler"
+    },
+    {
+      "name": "Stripe",
+      "ats": "greenhouse",
+      "slug": "stripe",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/stripe"
+    },
+    {
+      "name": "Databricks",
+      "ats": "greenhouse",
+      "slug": "databricks",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/databricks"
+    },
+    {
+      "name": "Cloudflare",
+      "ats": "greenhouse",
+      "slug": "cloudflare",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/cloudflare"
+    },
+    {
+      "name": "MongoDB",
+      "ats": "greenhouse",
+      "slug": "mongodb",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/mongodb"
+    },
+    {
+      "name": "Canonical",
+      "ats": "greenhouse",
+      "slug": "canonical",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/canonical"
+    },
+    {
+      "name": "Samsara",
+      "ats": "greenhouse",
+      "slug": "samsara",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/samsara"
+    },
+    {
+      "name": "Elastic",
+      "ats": "greenhouse",
+      "slug": "elastic",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/elastic"
+    },
+    {
+      "name": "GitLab",
+      "ats": "greenhouse",
+      "slug": "gitlab",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/gitlab"
+    },
+    {
+      "name": "Rubrik",
+      "ats": "greenhouse",
+      "slug": "rubrik",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/rubrik"
+    },
+    {
+      "name": "Coinbase",
+      "ats": "greenhouse",
+      "slug": "coinbase",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/coinbase"
+    },
+    {
+      "name": "Robinhood",
+      "ats": "greenhouse",
+      "slug": "robinhood",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/robinhood"
+    },
+    {
+      "name": "Airbnb",
+      "ats": "greenhouse",
+      "slug": "airbnb",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/airbnb"
+    },
+    {
+      "name": "Reddit",
+      "ats": "greenhouse",
+      "slug": "reddit",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/reddit"
+    },
+    {
+      "name": "Lyft",
+      "ats": "greenhouse",
+      "slug": "lyft",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/lyft"
+    },
+    {
+      "name": "Figma",
+      "ats": "greenhouse",
+      "slug": "figma",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/figma"
+    },
+    {
+      "name": "Pinterest",
+      "ats": "greenhouse",
+      "slug": "pinterest",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/pinterest"
+    },
+    {
+      "name": "Twilio",
+      "ats": "greenhouse",
+      "slug": "twilio",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/twilio"
+    },
+    {
+      "name": "Grafana Labs",
+      "ats": "greenhouse",
+      "slug": "grafanalabs",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/grafanalabs"
+    },
+    {
+      "name": "Dropbox",
+      "ats": "greenhouse",
+      "slug": "dropbox",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/dropbox"
+    },
+    {
+      "name": "Vercel",
+      "ats": "greenhouse",
+      "slug": "vercel",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/vercel"
+    },
+    {
+      "name": "Tanium",
+      "ats": "greenhouse",
+      "slug": "tanium",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/tanium"
+    },
+    {
+      "name": "Instacart",
+      "ats": "greenhouse",
+      "slug": "instacart",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/instacart"
+    },
+    {
+      "name": "Discord",
+      "ats": "greenhouse",
+      "slug": "discord",
+      "priority": 2,
+      "careers_url": "https://boards.greenhouse.io/discord"
+    },
+    {
+      "name": "OpenAI",
+      "ats": "ashby",
+      "slug": "openai",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/openai"
+    },
+    {
+      "name": "Harvey",
+      "ats": "ashby",
+      "slug": "harvey",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/harvey"
+    },
+    {
+      "name": "Sierra",
+      "ats": "ashby",
+      "slug": "sierra",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/sierra"
+    },
+    {
+      "name": "Cognition",
+      "ats": "ashby",
+      "slug": "cognition",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/cognition"
+    },
+    {
+      "name": "Ramp",
+      "ats": "ashby",
+      "slug": "ramp",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/ramp"
+    },
+    {
+      "name": "Notion",
+      "ats": "ashby",
+      "slug": "notion",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/notion"
+    },
+    {
+      "name": "Perplexity",
+      "ats": "ashby",
+      "slug": "perplexity",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/perplexity"
+    },
+    {
+      "name": "Baseten",
+      "ats": "ashby",
+      "slug": "baseten",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/baseten"
+    },
+    {
+      "name": "LangChain",
+      "ats": "ashby",
+      "slug": "langchain",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/langchain"
+    },
+    {
+      "name": "Decagon",
+      "ats": "ashby",
+      "slug": "decagon",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/decagon"
+    },
+    {
+      "name": "Supabase",
+      "ats": "ashby",
+      "slug": "supabase",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/supabase"
+    },
+    {
+      "name": "Modal",
+      "ats": "ashby",
+      "slug": "modal",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/modal"
+    },
+    {
+      "name": "Render",
+      "ats": "ashby",
+      "slug": "render",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/render"
+    },
+    {
+      "name": "Watershed",
+      "ats": "ashby",
+      "slug": "watershed",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/watershed"
+    },
+    {
+      "name": "Vanta",
+      "ats": "ashby",
+      "slug": "vanta",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/vanta"
+    },
+    {
+      "name": "Sentry",
+      "ats": "ashby",
+      "slug": "sentry",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/sentry"
+    },
+    {
+      "name": "Linear",
+      "ats": "ashby",
+      "slug": "linear",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/linear"
+    },
+    {
+      "name": "Speak",
+      "ats": "ashby",
+      "slug": "speak",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/speak"
+    },
+    {
+      "name": "Anyscale",
+      "ats": "ashby",
+      "slug": "anyscale",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/anyscale"
+    },
+    {
+      "name": "Resend",
+      "ats": "ashby",
+      "slug": "resend",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/resend"
+    },
+    {
+      "name": "PostHog",
+      "ats": "ashby",
+      "slug": "posthog",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/posthog"
+    },
+    {
+      "name": "Neon",
+      "ats": "ashby",
+      "slug": "neon",
+      "priority": 2,
+      "careers_url": "https://jobs.ashbyhq.com/neon"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "Yashwanth T",
+  "email": "tyashwanth991@gmail.com",
+  "phone": "+91 63614 82404",
+  "location": "Bengaluru, India",
+  "linkedin": "https://linkedin.com/in/Yashwantht",
+  "github": "https://github.com/YashwanthTT",
+  "education": {
+    "institution": "CMR University",
+    "degree": "B.Tech in Computer Science & Engineering",
+    "start_year": 2024,
+    "grad_year": 2028,
+    "cgpa": "8.36/10"
+  },
+  "current_year": 3,
+  "current_semester": 6,
+  "availability": "Summer 2027 internships; full-time from 2028",
+  "locations": {
+    "preferred": ["Bengaluru", "Bangalore"],
+    "remote_anywhere": true,
+    "remote_keywords": ["remote", "wfh", "work from home", "work-from-home", "anywhere", "online", "virtual", "distributed"],
+    "allow_other_onsite": false
+  },
+  "role_tracks": ["SWE/SDE", "AI/ML", "Data", "Cloud/DevOps/Platform", "Security/QA/Mobile/other tech"],
+  "resume_master": "resume/master.json",
+  "resume_original": "resume/Yashwanth_T_Resume.pdf"
+}

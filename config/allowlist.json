@@ -1,0 +1,8 @@
+{
+  "description": "Companies/ATS the automated pipeline may submit applications to without a human clicking submit. Manual /apply is always allowed (agent still stops on captcha/login/custom essay).",
+  "dry_run": true,
+  "max_submissions_per_day": 5,
+  "auto_submit": [],
+  "stop_on": ["captcha", "login", "otp", "custom_essay", "assessment", "payment", "incomplete_required_fields"],
+  "notes": "Add entries like {company, ats, slug} after /apply has worked cleanly for a company. Keep dry_run true until you've verified the first few applications."
+}

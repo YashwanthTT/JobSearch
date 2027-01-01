@@ -1,0 +1,17 @@
+{
+  "name": "jobs-automation-factory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "scrape": "bun src/cli.ts scrape",
+    "scrape:fast": "bun src/cli.ts scrape --no-browser",
+    "rank": "bun src/cli.ts rank",
+    "apply": "bun src/cli.ts apply",
+    "record": "bun src/cli.ts record",
+    "browser-open": "bun src/cli.ts browser-open",
+    "sources": "bun src/cli.ts sources",
+    "sources:doc": "bun src/cli.ts sources --write-doc",
+    "doctor": "bun src/cli.ts doctor"
+  }
+}

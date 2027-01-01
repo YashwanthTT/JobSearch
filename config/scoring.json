@@ -1,0 +1,65 @@
+{
+  "weights": {
+    "role": 30,
+    "skills": 30,
+    "seniority": 15,
+    "location": 15,
+    "freshness": 5,
+    "source": 5
+  },
+  "shortlist_threshold": 55,
+  "internship_filter": {
+    "only_internships": true,
+    "min_stipend_monthly": 20000,
+    "require_verified_stipend": true
+  },
+  "max_submissions_per_day": 5,
+  "freshness": {
+    "full_days": 7,
+    "zero_days": 60
+  },
+  "seniority": {
+    "max_years": 2,
+    "skip_title_keywords": ["senior", "sr.", "staff", "principal", "lead ", "lead,", "leader", "manager", "director", "head of", "vp ", "vice president", "chief", "architect", "distinguished", "fellow"],
+    "friendly_title_keywords": ["intern", "internship", "fresher", "trainee", "graduate", "entry level", "entry-level", "junior", "associate", "apprentice", "sde 1", "sde-1", "engineer i", "engineer 1", "analyst"]
+  },
+  "role": {
+    "positive_keywords": [
+      "software", "sde", "swe", "developer", "engineer", "engineering", "programmer", "coder", "backend", "back end", "back-end",
+      "frontend", "front end", "front-end", "full stack", "fullstack", "full-stack", "web", "mobile", "android", "ios", "flutter",
+      "react", "node", "python", "java", "golang", "typescript", "javascript", "api", "microservices",
+      "ai", "ml", "machine learning", "deep learning", "data scien", "data analy", "data engineer", "analytics", "business analyst",
+      "computer vision", "nlp", "genai", "llm", "prompt", "cloud", "devops", "dev ops", "sre", "site reliability", "platform",
+      "infrastructure", "security", "cyber", "qa", "quality assurance", "testing", "test engineer", "automation", "technical support",
+      "tech support", "solutions engineer", "integration", "database", "dba", "network", "system admin", "systems engineer", "it engineer",
+      "technology", "computer", "blockchain", "embedded", "firmware", "graduate trainee", "graduate engineer", "trainee", "fresher"
+    ],
+    "weak_keywords": ["trainee", "graduate trainee", "graduate engineer", "fresher", "associate", "analyst"],
+    "exclude_title_keywords": [
+      "sales", "marketing", "content writer", "content creation", "content writing", "seo", "social media", "copywriter", "video editor",
+      "graphic", "human resources", " hr", "hr ", "recruiter", "recruitment", "talent acquisition", "talent engagement", "finance", "accounting",
+      "accountant", "audit", "tax", "legal", "compliance", "warehouse", "supply chain", "procurement", "logistics", "merchandising",
+      "customer support", "customer service", "customer success", "business development", "account executive", "account manager",
+      "wealth", "investment", "banking", "insurance", "campus ambassador", "community manager", "operations", "nurse", "clinical",
+      "pharma", "lab technician", "mechanic", "civil", "chemical", "driver", "chef", "retail", "store manager", "product manager",
+      "program manager", "project manager", "scrum master", "consultant", "counselor", "teacher", "tutor", "translator", "receptionist"
+    ]
+  },
+  "location": {
+    "preferred_keywords": ["bengaluru", "bangalore", "bengalooru"],
+    "hard_skip_outside": true,
+    "unknown_score": 0.5
+  },
+  "source_confidence": {
+    "greenhouse": 1.0,
+    "lever": 1.0,
+    "ashby": 1.0,
+    "smartrecruiters": 1.0,
+    "workable": 1.0,
+    "applynest": 0.9,
+    "internshala": 0.75,
+    "unstop": 0.65,
+    "naukri": 0.7,
+    "manual": 0.5
+  }
+}

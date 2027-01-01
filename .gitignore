@@ -1,0 +1,10 @@
+node_modules/
+data/
+.state/
+.scratch/
+.env
+.env.*
+!.env.example
+resume/.cache/
+resume/variants/*.pdf
+resume/variants/*.json

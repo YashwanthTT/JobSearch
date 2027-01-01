@@ -1,0 +1,110 @@
+{
+  "meta": {
+    "version": 1,
+    "updated": "2027-01-01",
+    "source_pdf": "Yashwanth_T_Resume.pdf",
+    "notes": "Single source of truth for all resume builds. Edit this file, then run: bun build.ts"
+  },
+  "basics": {
+    "name": "Yashwanth T",
+    "location": "Bengaluru, India",
+    "phone": "+91 63614 82404",
+    "email": "tyashwanth991@gmail.com",
+    "links": [
+      { "label": "linkedin.com/in/Yashwantht", "url": "https://linkedin.com/in/Yashwantht" },
+      { "label": "github.com/YashwanthTT", "url": "https://github.com/YashwanthTT" }
+    ]
+  },
+  "education": [
+    {
+      "institution": "CMR University",
+      "location": "Bengaluru, India",
+      "degree": "B.Tech in Computer Science & Engineering",
+      "detail": "CGPA: 8.36/10",
+      "dates": "2024 – 2028"
+    }
+  ],
+  "experience": [
+    {
+      "title": "Full Stack Developer Intern",
+      "organization": "Igris Lab",
+      "location": "",
+      "dates": "Jun 2026 – Aug 2026",
+      "bullets": [
+        "Developed responsive interfaces for web applications using React.js, JavaScript, Tailwind CSS, HTML5 and CSS3.",
+        "Built RESTful APIs and backend services with Node.js and Express.js, using MongoDB for data storage and CRUD operations.",
+        "Implemented authentication, API integration, form validation and dynamic data handling across the stack.",
+        "Debugged and tested full-stack workflows with Postman, managing code with Git and GitHub."
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "category": "Languages",
+      "items": ["Python", "TypeScript", "JavaScript", "Go", "SQL"]
+    },
+    {
+      "category": "Web",
+      "items": ["React.js", "Node.js", "Express.js", "REST APIs", "Tailwind CSS", "HTML5", "CSS3", "OpenUI"]
+    },
+    {
+      "category": "Cloud & DevOps",
+      "items": ["AWS (EC2, S3, VPC, IAM)", "Docker", "Kubernetes", "Terraform", "GitHub Actions", "CI/CD", "Linux"]
+    },
+    {
+      "category": "Databases",
+      "items": ["PostgreSQL", "MongoDB", "Redis"]
+    },
+    {
+      "category": "AI",
+      "items": ["LLM APIs", "AI Agents", "Agentic Workflows", "Prompt Engineering", "Machine Learning"]
+    },
+    {
+      "category": "Networking & Tools",
+      "items": ["HTTP/HTTPS", "DNS", "TCP/IP", "Load Balancing", "Git", "GitHub", "Postman"]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Cloud-Native Distributed Job Processing Platform",
+      "tech": ["AWS", "Kubernetes", "Docker", "Terraform", "Python", "Redis", "PostgreSQL"],
+      "bullets": [
+        "Designed a distributed system of containerized microservices on AWS, with an API service and asynchronous workers using Redis queues and PostgreSQL for job state.",
+        "Provisioned networking, compute, IAM and security configurations as code with Terraform.",
+        "Orchestrated Docker containers on Kubernetes with health checks and configurable resource limits.",
+        "Automated testing, image builds and deployments through a GitHub Actions CI/CD pipeline."
+      ]
+    },
+    {
+      "name": "ForgeModel",
+      "tech": ["TypeScript", "Python", "Node.js", "AWS", "PostgreSQL", "LLM APIs"],
+      "bullets": [
+        "Developed a platform to discover, configure and deploy specialized AI agents through modular backend services.",
+        "Designed REST APIs for agent configuration, execution and workflow management.",
+        "Integrated external APIs and AI services into reusable multi-step workflows."
+      ]
+    },
+    {
+      "name": "Loom Coding Agent",
+      "tech": ["TypeScript", "Node.js", "OpenUI", "LLMs"],
+      "bullets": [
+        "Built an AI coding assistant that turns natural-language requirements into structured development tasks and code.",
+        "Developed a TypeScript and OpenUI interface for managing multi-step, tool-using agent workflows."
+      ]
+    },
+    {
+      "name": "Agent Automation Platform",
+      "tech": ["TypeScript", "Docker", "Browserbase", "Stagehand", "LLMs"],
+      "bullets": [
+        "Automated browser workflows (navigation, form filling, data extraction) from natural-language instructions using Stagehand.",
+        "Containerized components with Docker and integrated Browserbase for cloud-hosted browser execution."
+      ]
+    }
+  ],
+  "achievements": [
+    {
+      "lead": "2nd Runner-Up, CodeFury Hackathon:",
+      "text": " built an AI marketplace for discovering and deploying AI models and agents."
+    }
+  ]
+}
