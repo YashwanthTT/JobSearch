@@ -1,5 +1,6 @@
 import { fetchText, sleep } from "../lib/http";
 import { clean, uniqueStrings } from "../lib/text";
+import { mapLimit } from "../lib/util";
 import type { RawJob } from "../lib/types";
 
 /**
@@ -23,7 +24,8 @@ export async function scrapeWellfound(source: any): Promise<RawJob[]> {
 	const seen = new Set<string>();
 	const out: RawJob[] = [];
 
-	for (const role of roles) {
+	// Fetch role pages in parallel (3 at a time) — 14 roles × 2 pages was ~10s sequentially.
+	await mapLimit(roles, 3, async (role) => {
 		for (let page = 1; page <= maxPages; page++) {
 			const url = `https://wellfound.com/role/r/${role}${page > 1 ? `?page=${page}` : ""}`;
 			let html = "";
@@ -92,9 +94,9 @@ export async function scrapeWellfound(source: any): Promise<RawJob[]> {
 					raw: { ...job, company_name: companyByJobRef.get(key) ?? null, role_page: role },
 				});
 			}
-			if (page < maxPages) await sleep(rateLimitMs);
+			if (page < maxPages) await sleep(Math.min(rateLimitMs, 250));
 		}
-		await sleep(rateLimitMs);
-	}
+		await sleep(Math.min(rateLimitMs, 300));
+	});
 	return out;
 }

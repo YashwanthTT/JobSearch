@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadMasterResume, loadProfile, loadScoring } from "./lib/config";
-import { allJobs, openDb } from "./lib/db";
+import { allJobsForRanking, openDb } from "./lib/db";
 import { EXPORT_DIR } from "./lib/paths";
+import { writeJobsHtml } from "./html";
 import { buildSkillTerms, matchSkills, type SkillTerm } from "./lib/skills";
 import { clean, daysSince, escapeRegex, parseDateMs } from "./lib/text";
 import { parseMonthlyStipend } from "./lib/stipend";
@@ -92,18 +93,8 @@ function scoreJob(job: JobRow, ctx: RankContext): RankResult {
 	const reasons: string[] = [];
 	const gaps: string[] = [];
 
-	// ---- Listings marked closed/removed (404, posting taken down) stay out of the shortlist ----
-	if (job.status === "closed") {
-		return {
-			id: job.id,
-			score: 0,
-			verdict: "skip",
-			breakdown: { closed: 0, total: 0 },
-			reasons: ["Listing closed/removed"],
-			gaps: [],
-			matched_skills: [],
-			hard_skip: "listing closed/removed",
-		};
+	if (job.status === "stale" || job.status === "closed") {
+		hardSkips.push("no longer listed (stale/closed)");
 	}
 
 	// ---- Fraud / unverified-listing guard ----
@@ -365,7 +356,7 @@ export interface RankOutput {
 export function rankJobs(): RankOutput {
 	const db = openDb();
 	const ctx = buildContext();
-	const jobs = allJobs(db);
+	const jobs = allJobsForRanking(db);
 	const threshold = Number(ctx.scoring.shortlist_threshold ?? 55);
 	const now = new Date().toISOString();
 
@@ -450,8 +441,33 @@ export function rankJobs(): RankOutput {
 	};
 
 	mkdirSync(EXPORT_DIR, { recursive: true });
-	writeFileSync(path.join(EXPORT_DIR, "ranked.json"), JSON.stringify(output, null, 2));
-	writeFileSync(path.join(EXPORT_DIR, "ranked.md"), renderRankMarkdown(output, ctx.profile));
+	// Skip rewriting the large ranked files + 7MB HTML dashboard when nothing changed.
+	const signature = (o: RankOutput): string =>
+		JSON.stringify({
+			threshold: o.threshold,
+			filters: o.filters,
+			stats: { total: o.stats.total, shortlisted: o.stats.shortlisted, skipped: o.stats.skipped },
+			shortlist: o.shortlist.map((e) => [e.id, e.rank, e.score, e.verdict]),
+		});
+	let unchanged = false;
+	const prevFile = path.join(EXPORT_DIR, "ranked.json");
+	if (existsSync(prevFile)) {
+		try {
+			const prev = JSON.parse(readFileSync(prevFile, "utf8")) as RankOutput;
+			unchanged = signature(prev) === signature(output);
+		} catch {
+			unchanged = false;
+		}
+	}
+	if (!unchanged) {
+		writeFileSync(prevFile, JSON.stringify(output, null, 2));
+		writeFileSync(path.join(EXPORT_DIR, "ranked.md"), renderRankMarkdown(output, ctx.profile));
+		try {
+			writeJobsHtml();
+		} catch {
+			// HTML dashboard is best-effort
+		}
+	}
 	return output;
 }
 

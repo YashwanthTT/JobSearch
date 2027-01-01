@@ -1,7 +1,18 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import {
+	allBrowserTabs,
+	currentTabInfo,
+	ensureBrowserPane,
+	evalJson,
+	labelTab,
+	navigateTab,
+	openBrowserPaneForJob,
+	openTabInBrowser,
+} from "./lib/browser";
 import { openDb, findJobBySelector, nowIso, recordEvent, upsertApplication, upsertJobs } from "./lib/db";
-import { EXPORT_DIR, ROOT } from "./lib/paths";
+import { sleep } from "./lib/http";
+import { APPLY_TABS_PATH, EXPORT_DIR, ROOT, STATE_DIR } from "./lib/paths";
 import { clean } from "./lib/text";
 import type { JobRow } from "./lib/types";
 
@@ -62,31 +73,21 @@ export function resolveJob(db: ReturnType<typeof openDb>, selector: string): Job
 	return null;
 }
 
+async function waitForPageReady(browserKey: string, tabId: number, timeoutMs = 10_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		try {
+			const ready = evalJson<string>(browserKey, tabId, "document.readyState");
+			if (ready === "complete") return;
+		} catch {
+			// page still navigating
+		}
+		await sleep(500);
+	}
+}
+
 function packetDirFor(jobId: string): string {
 	return path.join(EXPORT_DIR, "applications", jobId);
-}
-
-export interface PageInfo {
-	url: string;
-	title: string;
-	text: string;
-}
-
-/** Read the page snapshot the agent saved from the Browser widget: { url, title, text } (text also accepted as body). */
-export function readPageFile(file: string): PageInfo {
-	const abs = path.isAbsolute(file) ? file : path.resolve(process.cwd(), file);
-	if (!existsSync(abs)) throw new Error(`Page snapshot file not found: ${abs}`);
-	let parsed: any;
-	try {
-		parsed = JSON.parse(readFileSync(abs, "utf8"));
-	} catch (err) {
-		throw new Error(`Page snapshot is not valid JSON (${abs}): ${err instanceof Error ? err.message : String(err)}`);
-	}
-	return {
-		url: String(parsed?.url ?? ""),
-		title: String(parsed?.title ?? ""),
-		text: String(parsed?.text ?? parsed?.body ?? ""),
-	};
 }
 
 function jdText(job: JobRow, bodyOverride?: string, titleOverride?: string, companyOverride?: string): string {
@@ -136,81 +137,82 @@ function runResumeTailor(job: JobRow, packetDir: string, jdPath: string): { ok: 
 	return { ok: true, pdf };
 }
 
-export interface JobSummary {
-	id: string;
-	title: string;
+export type ApplyBrowserMode = "tab" | "pane" | "reuse";
+
+export interface ApplyTabRecord {
+	job_id: string;
 	company: string | null;
-	category: string | null;
-	location: string | null;
-	work_mode: string | null;
-	compensation: string | null;
-	source: string;
-	apply_url: string | null;
-	source_url: string | null;
-	status: string;
-}
-
-export interface ResolvedTarget {
-	ok: boolean;
+	title: string;
 	url: string;
-	job: JobSummary;
-	has_description: boolean;
-	packet_dir: string;
+	browser_key: string;
+	tab_id: number;
+	pane_block?: string | null;
+	mode: ApplyBrowserMode;
+	created_at: string;
+	updated_at: string;
 }
 
-function summarize(job: JobRow, overrides: Partial<{ title: string; company: string | null }> = {}): JobSummary {
-	return {
-		id: job.id,
-		title: overrides.title ?? job.title,
-		company: overrides.company !== undefined ? overrides.company : job.company,
-		category: job.category,
-		location: job.location,
-		work_mode: job.work_mode,
-		compensation: job.compensation,
-		source: job.source,
-		apply_url: job.apply_url,
-		source_url: job.source_url,
-		status: job.status,
-	};
-}
-
-/** Resolve a rank / job id / URL to the job record and the URL to open in the Browser widget. */
-export function resolveTarget(selector: string): ResolvedTarget {
-	const db = openDb();
-	const job = resolveJob(db, selector);
-	if (!job) {
-		throw new Error(
-			`No job found for selector "${selector}". Try a rank number from data/exports/ranked.json (e.g. /apply 3), a job id, or a full URL.`,
-		);
+/** Registry of the browser tab/pane dedicated to each job application (.state/apply-tabs.json). */
+export function readApplyTabs(): Record<string, ApplyTabRecord> {
+	if (!existsSync(APPLY_TABS_PATH)) return {};
+	try {
+		return JSON.parse(readFileSync(APPLY_TABS_PATH, "utf8")) as Record<string, ApplyTabRecord>;
+	} catch {
+		return {};
 	}
-	const url = job.apply_url || job.source_url;
-	if (!url) throw new Error(`Job ${job.id} has no apply_url/source_url.`);
-	return {
-		ok: true,
-		url,
-		job: summarize(job),
-		has_description: (job.description ?? "").trim().length >= 200,
-		packet_dir: packetDirFor(job.id),
-	};
+}
+
+export function writeApplyTabs(tabs: Record<string, ApplyTabRecord>): void {
+	mkdirSync(STATE_DIR, { recursive: true });
+	writeFileSync(APPLY_TABS_PATH, JSON.stringify(tabs, null, 2));
+}
+
+function registerApplyTab(record: ApplyTabRecord): void {
+	const tabs = readApplyTabs();
+	tabs[record.job_id] = record;
+	writeApplyTabs(tabs);
+}
+
+/** Is the recorded browser tab still present in the live browser? */
+function liveTabFor(record: ApplyTabRecord | undefined): ApplyTabRecord | null {
+	if (!record) return null;
+	const live = allBrowserTabs().find((b) => b.key === record.browser_key);
+	if (!live) return null;
+	return live.tabs.some((t) => t.id === record.tab_id) ? record : null;
+}
+
+export function applyTabLabel(job: { company?: string | null; title: string }): string {
+	const co = clean(job.company) || "Unknown";
+	return `Apply · ${co} — ${clean(job.title).slice(0, 48)}`;
 }
 
 export interface PreparedApply {
 	ok: boolean;
-	job: JobSummary;
+	job: {
+		id: string;
+		title: string;
+		company: string | null;
+		category: string | null;
+		location: string | null;
+		work_mode: string | null;
+		compensation: string | null;
+		source: string;
+		apply_url: string | null;
+		source_url: string | null;
+		status: string;
+	};
+	browser: { key: string; tab: number; created: boolean; mode: ApplyBrowserMode; reused: boolean; label: string };
 	page: { url: string; title: string };
 	packet_dir: string;
 	resume_pdf: string | null;
-	resume_rel_path: string;
 	jd_file: string;
 	next: string;
 }
 
-/**
- * Build the application packet for a job: JD text + job-tailored resume PDF.
- * The agent opens the job URL in the Browser widget, saves the page snapshot
- * ({ url, title, text }) and passes it with --page-file.
- */
-export async function prepareApplication(selector: string, opts: { pageFile?: string } = {}): Promise<PreparedApply> {
+export async function prepareApplication(
+	selector: string,
+	opts: { mode?: ApplyBrowserMode } = {},
+): Promise<PreparedApply> {
 	const db = openDb();
 	const job = resolveJob(db, selector);
 	if (!job) {
@@ -218,42 +220,108 @@ export async function prepareApplication(selector: string, opts: { pageFile?: st
 			`No job found for selector "${selector}". Try a rank number from data/exports/ranked.json (e.g. /apply 3), a job id, or a full URL.`,
 		);
 	}
-	if (job.status === "closed") {
-		throw new Error(
-			`Job ${job.id} (${job.title}) is marked closed/removed. It is hidden from the Jobs panel; apply to another job.`,
-		);
-	}
 	const url = job.apply_url || job.source_url;
 	if (!url) throw new Error(`Job ${job.id} has no apply_url/source_url.`);
 
-	const snapshot = opts.pageFile ? readPageFile(opts.pageFile) : null;
-	const pageUrl = snapshot?.url || url;
-	const pageTitle = snapshot?.title || "";
-	const pageText = (snapshot?.text || "").slice(0, 12000).trim();
+	// 1. Open (or reuse) THIS job's own browser tab/pane, so every application stays visible.
+	const mode: ApplyBrowserMode = opts.mode ?? "tab";
+	const label = applyTabLabel(job);
+	const registry = readApplyTabs();
+	const recorded = registry[job.id];
+	const liveRecord = liveTabFor(recorded);
+	let browserKey: string;
+	let tabId: number;
+	let created = false;
+	let reused = false;
+	let paneBlock: string | null = recorded?.pane_block ?? null;
+	let finalMode = mode;
 
-	const looksLikeLoginWall =
-		pageText.length < 700 && /login|sign in|log in|signin/i.test(`${pageTitle} ${pageText}`);
-	if (looksLikeLoginWall) {
-		throw new Error(
-			`The page at ${pageUrl} looks like a login wall. Ask the user to sign in in the Browser panel on the right, wait for them to hand back, then re-read the page.`,
-		);
+	if (mode === "reuse") {
+		const session = await ensureBrowserPane(url);
+		browserKey = session.browserKey;
+		tabId = session.tabId;
+		if (!session.created) tabId = await navigateTab(browserKey, tabId, url);
+		created = session.created;
+		finalMode = "reuse";
+	} else if (liveRecord && liveRecord.mode !== "reuse") {
+		// Same job re-opened: focus its existing tab instead of creating another.
+		browserKey = liveRecord.browser_key;
+		tabId = await navigateTab(browserKey, liveRecord.tab_id, url);
+		paneBlock = liveRecord.pane_block ?? null;
+		finalMode = liveRecord.mode;
+		reused = true;
+	} else if (mode === "pane") {
+		const pane = await openBrowserPaneForJob(url, label);
+		browserKey = pane.browserKey;
+		tabId = pane.tabId;
+		paneBlock = pane.blockId ?? null;
+		created = true;
+		finalMode = "pane";
+	} else {
+		// Default: one new tab per job inside the right-side browser pane.
+		const session = await ensureBrowserPane("about:blank");
+		browserKey = session.browserKey;
+		if (session.created) {
+			tabId = await navigateTab(browserKey, session.tabId, url);
+			created = true;
+		} else {
+			tabId = await openTabInBrowser(browserKey, url);
+			created = true;
+		}
+		finalMode = "tab";
 	}
 
+	const nowStamp = nowIso();
+	registerApplyTab({
+		job_id: job.id,
+		company: job.company,
+		title: job.title,
+		url,
+		browser_key: browserKey,
+		tab_id: tabId,
+		pane_block: paneBlock,
+		mode: finalMode,
+		created_at: recorded?.created_at ?? nowStamp,
+		updated_at: nowStamp,
+	});
+	upsertApplication(db, {
+		job_id: job.id,
+		status: "prepared",
+		url,
+		browser_key: browserKey,
+		browser_tab: tabId,
+		browser_pane: paneBlock,
+	});
+
+	await sleep(1200);
+	await waitForPageReady(browserKey, tabId);
+	const page = currentTabInfo(browserKey, tabId) ?? { url, title: "" };
+	labelTab(browserKey, tabId, label);
+
+	// For a link the user pasted (or a job with no stored description), read the visible page text as the JD.
+	let pageText = "";
+	try {
+		pageText = String(
+			evalJson<string>(browserKey, tabId, "JSON.stringify((document.body.innerText||'').slice(0, 12000))"),
+		).trim();
+	} catch {
+		pageText = "";
+	}
+	const looksLikeLoginWall = pageText.length < 700 && /login|sign in|log in|signin/i.test(`${page.title} ${pageText}`);
 	const storedDesc = (job.description ?? "").trim();
-	const usePageText = pageText.length > 200 && (job.source === "manual" || storedDesc.length < 200);
+	const usePageText =
+		!looksLikeLoginWall && pageText.length > 200 && (job.source === "manual" || storedDesc.length < 200);
 	const jdBody = usePageText ? pageText : storedDesc;
 
 	// For a bare link, improve the record with the page title/company.
 	let jobTitle = job.title;
 	let jobCompany = job.company;
-	if (job.source === "manual" && pageTitle) {
-		const pageHeading = clean(pageTitle)
+	if (job.source === "manual") {
+		const pageTitle = clean(page.title)
 			.replace(/\s*[|\-–—]\s*(careers?|jobs?|hiring|apply|join us|talent).*$/i, "")
 			.trim();
-		if (pageHeading && !/^(recruit\d*|job board|careers?|home)$/i.test(pageHeading)) {
-			jobTitle = pageHeading.slice(0, 120);
-			if (!jobCompany || jobCompany.includes(".") || jobCompany === "Manual posting") jobCompany = pageHeading;
-		}
+		if (pageTitle && !/^(recruit\d*|job board|careers?|home)$/i.test(pageTitle)) jobTitle = pageTitle.slice(0, 120);
+		if (!jobCompany || jobCompany.includes(".") || jobCompany === "Manual posting") jobCompany = pageTitle || jobCompany;
 		db.query("UPDATE jobs SET title = ?, company = ?, description = ?, updated_at = ? WHERE id = ?").run(
 			jobTitle,
 			jobCompany,
@@ -263,21 +331,20 @@ export async function prepareApplication(selector: string, opts: { pageFile?: st
 		);
 	}
 
-	// Build the application packet: JD text + tailored resume.
+	// 2. Build the application packet: JD text + tailored resume.
 	const packetDir = packetDirFor(job.id);
 	mkdirSync(packetDir, { recursive: true });
 	const jdPath = path.join(packetDir, "jd.txt");
-	writeFileSync(jdPath, jdText({ ...job, title: jobTitle, company: jobCompany }, jdBody || undefined, jobTitle, jobCompany ?? undefined));
+	writeFileSync(jdPath, jdText(job, jdBody || undefined, jobTitle, jobCompany ?? undefined));
 
 	const tailor = runResumeTailor({ ...job, title: jobTitle, company: jobCompany }, packetDir, jdPath);
 	const resumePdf = tailor.ok && existsSync(tailor.pdf) ? tailor.pdf : null;
-	const resumePath = resumePdf ?? path.join(ROOT, "resume", "resume.pdf");
-	const resumeRel = path.relative(ROOT, resumePath);
 
 	const now = nowIso();
-	db.query(
-		"UPDATE jobs SET status = CASE WHEN status IN ('new','shortlisted') THEN 'prepared' ELSE status END, updated_at = ? WHERE id = ?",
-	).run(now, job.id);
+	db.query("UPDATE jobs SET status = CASE WHEN status IN ('new','shortlisted') THEN 'prepared' ELSE status END, updated_at = ? WHERE id = ?").run(
+		now,
+		job.id,
+	);
 	upsertApplication(db, {
 		job_id: job.id,
 		status: "prepared",
@@ -288,40 +355,32 @@ export async function prepareApplication(selector: string, opts: { pageFile?: st
 
 	const prepared: PreparedApply = {
 		ok: true,
-		job: { ...summarize(job, { title: jobTitle, company: jobCompany }), status: "prepared" },
-		page: { url: pageUrl, title: pageTitle },
+		job: {
+			id: job.id,
+			title: jobTitle,
+			company: jobCompany,
+			category: job.category,
+			location: job.location,
+			work_mode: job.work_mode,
+			compensation: job.compensation,
+			source: job.source,
+			apply_url: job.apply_url,
+			source_url: job.source_url,
+			status: "prepared",
+		},
+		browser: { key: browserKey, tab: tabId, created, mode: finalMode, reused, label },
+		page,
 		packet_dir: packetDir,
 		resume_pdf: resumePdf,
-		resume_rel_path: resumeRel,
 		jd_file: jdPath,
 		next:
-			`The job page is open in the Pi Roam Browser panel on the right. Inspect it with the Browser tools ` +
-			`(read / evaluate / screenshot), fill truthful values from config/profile.json + resume/master.json, upload ` +
-			`"${resumeRel}" (project-relative) in the resume field, review, submit, verify the confirmation, then run: ` +
+			`Use terminal-browser action --browser ${browserKey} --tab ${tabId} -- snapshot to inspect the page. ` +
+			`Fill using config/profile.json + resume/master.json, upload ${resumePdf ?? "resume/resume.pdf"}, submit, then run: ` +
 			`bun src/cli.ts record ${job.id} --confirmation "<confirmation text or url>"`,
 	};
 
 	writeFileSync(path.join(packetDir, "context.json"), JSON.stringify(prepared, null, 2));
 	return prepared;
-}
-
-/** Mark a job closed/removed (page 404, posting removed): hidden from the Jobs panel and skipped by ranking. */
-export function closeJob(selector: string, reason?: string): Record<string, unknown> {
-	const db = openDb();
-	const job = resolveJob(db, selector);
-	if (!job) throw new Error(`No job found for selector "${selector}".`);
-	const now = nowIso();
-	db.query("UPDATE jobs SET status = 'closed', updated_at = ? WHERE id = ?").run(now, job.id);
-	recordEvent(db, "job_closed", job.id, { reason: reason ?? null });
-	return {
-		ok: true,
-		job_id: job.id,
-		title: job.title,
-		company: job.company,
-		status: "closed",
-		reason: reason ?? null,
-		closed_at: now,
-	};
 }
 
 export interface RecordOptions {

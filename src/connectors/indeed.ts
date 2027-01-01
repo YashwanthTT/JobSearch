@@ -1,15 +1,10 @@
-import {
-	type BrowserCapture,
-	type BrowserConnector,
-	type BrowserStep,
-	pageCards,
-	throwIfBlocked,
-} from "../lib/browser";
-import { clean } from "../lib/text";
+import { acquireScrapeTab, extractPage, markBrowserDone, navigateTab } from "../lib/browser";
+import { sleep } from "../lib/http";
+import { clean, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
 const EXTRACT_JS = `
-JSON.stringify(Array.from(document.querySelectorAll('div.job_seen_beacon')).map(card => {
+Array.from(document.querySelectorAll('div.job_seen_beacon')).map(card => {
   const txt = (sel) => {
     const el = card.querySelector(sel);
     return el ? (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim() : '';
@@ -25,8 +20,15 @@ JSON.stringify(Array.from(document.querySelectorAll('div.job_seen_beacon')).map(
     salary: txt('[data-testid="attribute_snippet_testid"]') || txt('.salary-snippet-container'),
     snippet: (card.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 700)
   };
-}))
+})
 `;
+
+function blockedReason(title: string, url: string, body: string): string | null {
+	const hay = `${title} ${url} ${body}`.toLowerCase();
+	if (/captcha|are you a robot|verify you are human|access denied|attention required|just a moment|cloudflare/.test(hay)) return "captcha / bot check";
+	if (/\/login|\/signin|sign in to continue/.test(hay)) return "login wall";
+	return null;
+}
 
 function mapIndeedCard(card: any): RawJob | null {
 	const title = clean(card.title);
@@ -56,42 +58,44 @@ function mapIndeedCard(card: any): RawJob | null {
 	};
 }
 
-/** Indeed India search pages, rendered in the Pi Roam Browser widget (DOM extraction). */
-export const indeedBrowser: BrowserConnector = {
-	plan(source): BrowserStep[] {
-		const queries: string[] = source.queries ?? [];
-		const location: string = source.location ?? "Bengaluru, Karnataka";
-		const maxPages = Number(source.max_pages ?? 2);
-		const waitMs = Number(source.wait_ms ?? 2500);
-		const steps: BrowserStep[] = [];
+/** Indeed India search pages via the right-side terminal-browser pane (DOM extraction). */
+export async function scrapeIndeed(source: any): Promise<RawJob[]> {
+	const queries: string[] = source.queries ?? [];
+	const location: string = source.location ?? "Bengaluru, Karnataka";
+	const maxPages = Number(source.max_pages ?? 2);
+	const waitMs = Number(source.wait_ms ?? 2500);
+	const session = await acquireScrapeTab("indeed", "https://in.indeed.com/");
+	let tabId = session.tabId;
+	const out: RawJob[] = [];
+
+	try {
 		for (const query of queries) {
 			for (let page = 1; page <= maxPages; page++) {
 				const start = (page - 1) * 10;
 				const url =
 					`https://in.indeed.com/jobs?q=${encodeURIComponent(query)}&l=${encodeURIComponent(location)}` +
 					(page > 1 ? `&start=${start}` : "");
-				steps.push({
-					url,
-					wait_for: "div.job_seen_beacon",
-					wait_ms: waitMs,
-					extract_js: EXTRACT_JS,
-					meta: { query, page },
-				});
+				try {
+					tabId = await navigateTab(session.browserKey, tabId, url);
+				} catch (err) {
+					console.error(`  [indeed] navigation failed for "${query}" page ${page}: ${err instanceof Error ? err.message : String(err)}`);
+					break;
+				}
+				const extracted = await extractPage<any>(session.browserKey, tabId, EXTRACT_JS, Math.min(waitMs, 1800));
+				const blocked = blockedReason(extracted.title, extracted.url, extracted.body);
+				if (blocked) throw new Error(`Indeed stopped: ${blocked} detected (${extracted.url || url})`);
+				const cards = extracted.cards;
+				if (!cards.length) break;
+				for (const card of cards) {
+					const mapped = mapIndeedCard(card);
+					if (mapped) out.push(mapped);
+				}
+				if (page === 1 && cards.length < 5) break;
+				if (page < maxPages) await sleep(500);
 			}
 		}
-		return steps;
-	},
-	parse(_source, capture: BrowserCapture): RawJob[] {
-		const out: RawJob[] = [];
-		for (const page of capture.pages) {
-			throwIfBlocked("Indeed", page);
-			for (const card of pageCards(page)) {
-				const mapped = mapIndeedCard(card);
-				if (mapped) out.push(mapped);
-			}
-		}
-		return out;
-	},
-};
-
-export const EXTRACT_INDEED_JS = EXTRACT_JS;
+	} finally {
+		markBrowserDone(session.browserKey);
+	}
+	return out;
+}

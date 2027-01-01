@@ -1,16 +1,19 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { closeJob, prepareApplication, recordApplication, resolveTarget } from "./apply";
-import { autofillScript } from "./autofill";
+import { prepareApplication, readApplyTabs, recordApplication, type ApplyBrowserMode } from "./apply";
+import { listBrowsers, allBrowserTabs, ensureBrowserPane, navigateTab, currentTabInfo } from "./lib/browser";
 import { loadCompanies, loadProfile, loadScoring, loadSourcesConfig } from "./lib/config";
-import { openDb } from "./lib/db";
+import { getMeta, mergeDuplicateJobs, openDb } from "./lib/db";
+import { cleanupData } from "./lib/maintenance";
 import { ENV_FILE } from "./lib/env";
-import { DATA_DIR, EXPORT_DIR, ROOT, STATE_DIR } from "./lib/paths";
+import { CONFIG_DIR, DATA_DIR, EXPORT_DIR, ROOT } from "./lib/paths";
+import { writeJobsHtml } from "./html";
 import { credentialStatus, loginSite, SITE_LOGINS } from "./login";
+import { buildDigest, loadRankedFile, printDigest } from "./digest";
 import { printRankSummary, rankJobs } from "./rank";
-import { browserPlan, ingestBrowserCapture, printScrapeSummary, readCaptureFile, runScrape } from "./scrape";
-import { widgetJobDetail, widgetRefresh, widgetSnapshot } from "./widget";
+import { printScrapeSummary, runScrape } from "./scrape";
+import { installSchedule, scheduleStatus, uninstallSchedule, writeDailyScript } from "./schedule";
 
 interface ParsedArgs {
 	positional: string[];
@@ -54,51 +57,56 @@ function flagString(value: string | boolean | string[] | undefined): string | un
 function usage(): void {
 	console.log(`jobs factory CLI — run from ${ROOT}
 
-  bun src/cli.ts scrape [--source applynest,ats_greenhouse,internshala,unstop] [--no-browser]
-      Scrape enabled HTTP(S) job sources, save raw JSONL to data/raw/<timestamp>/ and upsert into data/jobs.db.
-      Browser-rendered sources (naukri, indeed, foundit, yc, instahyre, startupjobs, linkedin) are left for the
-      Pi Roam Browser widget: the agent runs the jobs-scrape skill, then feeds the capture to 'ingest'.
+  bun src/cli.ts daily [--no-browser] [--source ...] [--top 10] [--quiet] [--json]
+      One-shot automation: scrape → rank → print ONLY new shortlisted jobs (delta digest).
+      Nothing new = a single line (or zero output with --quiet), so daily runs cost ~0 tokens.
 
-  bun src/cli.ts browser-plan [--source id]
-      Print JSON: the pages the agent should open in the Pi Roam Browser panel for the selected browser sources,
-      with the CSS selector to wait for and the JS expression that extracts the cards.
+  bun src/cli.ts scrape [--source applynest,ats_greenhouse,internshala,naukri] [--no-browser] [--verbose]
+      Scrape enabled job sources, dedupe into data/jobs.db (no duplicate openings), age out stale ones.
 
-  bun src/cli.ts ingest --source <id> --file <capture.json>
-      Ingest a capture collected through the Pi Roam Browser widget ({ pages: [{ url, title, blocked, cards, meta }] })
-      into data/raw/<timestamp>/<source>.jsonl + data/jobs.db.
+  bun src/cli.ts rank [--top 10] [--all] [--peek] [--json]
+      Score & rank paid internships (> ₹20,000/month). Default prints ONLY jobs new since
+      the last digest; --all prints the full top list. Writes data/exports/ranked.* + digest.*
 
-  bun src/cli.ts rank [--top 10]
-      Score & rank paid internships (> ₹20,000/month) against config/profile.json + resume/master.json.
-      Writes data/exports/ranked.md and data/exports/ranked.json.
+  bun src/cli.ts digest [--top 10] [--peek] [--json]
+      Print the delta digest from the last ranking without re-ranking (marks items as seen).
 
-  bun src/cli.ts resolve <rank|id|url>
-      Resolve a job to its record and the URL to open in the Pi Roam Browser panel (JSON).
+  bun src/cli.ts apply <rank|id|url> [--pane] [--reuse]
+      Opens THIS job in its own labeled browser tab (or its own browser pane with --pane) so
+      every application stays visible and identifiable; builds the packet and prints key/tab.
 
-  bun src/cli.ts apply <rank|id|url> [--page-file <page.json>]
-      Build the application packet (jd.txt + tailored resume.pdf) for the job. Pass the page snapshot the agent
-      read from the Browser widget ({ url, title, text }) with --page-file so the JD and title come from the page.
+  bun src/cli.ts tabs [--json]
+      List every application's dedicated browser tab/pane with status and liveness.
 
-  bun src/cli.ts widget-data | widget-job <id> | widget-refresh | autofill-script
-      JSON for the Jobs Factory plugin panel: compact ranked jobs, one job's full details, or an HTTP scrape + rank.
+  bun src/cli.ts dedupe
+      Re-run the duplicate-opening merge (company + normalized title; locations merged).
 
-  bun src/cli.ts login <naukri|linkedin|unstop|internshala|url>
-      Print the login URL and whether Jobs/.env has credentials (never prints secrets). Sign in inside the
-      Pi Roam Browser panel on the right — its session persists per project.
+  bun src/cli.ts cleanup [--days 14] [--vacuum] [--prune-non-internships] [--dry-run] [--json]
+      Clean the system: mark interrupted runs, prune old data/raw dumps, optionally drop
+      non-internship jobs (keeps applied/prepared/closed), optimize/vacuum the SQLite DB.
+
+  bun src/cli.ts schedule [--install|--uninstall|--status] [--time 08:00]
+      Generate ops/daily.sh + install a macOS launchd daily job for 'daily --no-browser'.
+
+  bun src/cli.ts dashboard [--no-open]
+      Generate data/exports/jobs.html (all jobs viewer with search/filters) and open it in the
+      right-side terminal-browser pane unless --no-open is passed.
+
+  bun src/cli.ts login <naukri|internshala|url>
+      Log in to a supported job portal using credentials from Jobs/.env. Never prints secrets;
+      known domains only; stops on captcha/OTP; deletes the transient browser auth profile.
 
   bun src/cli.ts record <rank|id> [--confirmation "..."] [--notes "..."] [--status applied]
       Mark the application as submitted and store the confirmation.
 
-  bun src/cli.ts close <rank|id|url> [--reason "..."]
-      Mark a job closed/removed (page 404, posting taken down): hidden from the Jobs panel and skipped by ranking.
-
-  bun src/cli.ts autofill-script
-      Print the page-side autofill script (profile + resume baked in) to evaluate in the Browser panel.
+  bun src/cli.ts browser-open [url]
+      Ensure the right-side terminal-browser pane exists and open/print its browser key + tab.
 
   bun src/cli.ts sources [--write-doc]
       Show the source registry (websites + fetch methods); --write-doc regenerates docs/SOURCES.md.
 
   bun src/cli.ts doctor
-      Validate config, DB, resume files, .env guardrails and browser capture state.
+      Validate config, DB, resume files and browser pane.
 `);
 }
 
@@ -106,105 +114,194 @@ async function cmdScrape(args: ParsedArgs): Promise<void> {
 	const sources = flagList(args.flags.source);
 	const skipBrowser = Boolean(args.flags["no-browser"]);
 	const result = await runScrape({ sources, skipBrowser });
-	printScrapeSummary(result);
-}
-
-async function cmdBrowserPlan(args: ParsedArgs): Promise<void> {
-	const sources = flagList(args.flags.source);
-	console.log(JSON.stringify(browserPlan(sources.length ? sources : undefined), null, 2));
-}
-
-async function cmdIngest(args: ParsedArgs): Promise<void> {
-	const source = flagString(args.flags.source) ?? args.positional[0];
-	const file = flagString(args.flags.file) ?? args.positional[1];
-	if (!source || !file) {
-		console.error("Usage: bun src/cli.ts ingest --source <id> --file <capture.json>");
-		process.exit(1);
+	if (args.flags.json) {
+		console.log(JSON.stringify(result, null, 2));
+		return;
 	}
-	const capture = readCaptureFile(file);
-	const result = ingestBrowserCapture(source, capture);
-	console.log("\nIngest summary");
-	console.log("─".repeat(74));
-	console.log(
-		`${"source".padEnd(22)} ${"status".padEnd(8)} ${"fetched".padStart(7)} ${"new".padStart(6)} ${"updated".padStart(7)} ${"ms".padStart(7)}`,
-	);
-	const s = result.stats;
-	console.log(
-		`${s.source.padEnd(22)} ${s.status.padEnd(8)} ${String(s.fetched).padStart(7)} ${String(s.inserted).padStart(6)} ${String(s.updated).padStart(7)} ${String(s.duration_ms ?? 0).padStart(7)}`,
-	);
-	console.log(`\nRaw data: ${result.raw_dir}`);
-	console.log("Next: bun src/cli.ts rank");
+	printScrapeSummary(result, { verbose: Boolean(args.flags.verbose) });
 }
 
 function cmdRank(args: ParsedArgs): void {
 	const output = rankJobs();
 	const top = Number(flagString(args.flags.top) ?? 10);
-	printRankSummary(output, Number.isFinite(top) ? top : 10);
+	const limit = Number.isFinite(top) ? top : 10;
+	if (args.flags.all) {
+		if (args.flags.json) console.log(JSON.stringify(output, null, 2));
+		else printRankSummary(output, limit);
+		buildDigest(output, undefined, { markSeen: true });
+		return;
+	}
+	const digest = buildDigest(output, undefined, { markSeen: !args.flags.peek });
+	printDigest(digest, { limit, json: Boolean(args.flags.json) });
 }
 
-async function cmdResolve(args: ParsedArgs): Promise<void> {
-	const selector = args.positional[0];
-	if (!selector) {
-		console.error("Usage: bun src/cli.ts resolve <rank|id|url>");
+function cmdDigest(args: ParsedArgs): void {
+	const output = loadRankedFile();
+	if (!output) {
+		console.error("No data/exports/ranked.json yet — run `bun src/cli.ts rank` first.");
 		process.exit(1);
 	}
-	console.log(JSON.stringify(resolveTarget(selector), null, 2));
+	const top = Number(flagString(args.flags.top) ?? 10);
+	const digest = buildDigest(output, undefined, { markSeen: !args.flags.peek });
+	printDigest(digest, { limit: Number.isFinite(top) ? top : 10, json: Boolean(args.flags.json) });
+}
+
+async function cmdDaily(args: ParsedArgs): Promise<void> {
+	const sources = flagList(args.flags.source);
+	const skipBrowser = Boolean(args.flags["no-browser"]);
+	const quiet = Boolean(args.flags.quiet);
+	const asJson = Boolean(args.flags.json);
+	const top = Number(flagString(args.flags.top) ?? 10);
+	const scrape = await runScrape({ sources, skipBrowser });
+	const output = rankJobs();
+	const digest = buildDigest(output, undefined, { markSeen: true });
+	const totals = scrape.totals ?? { fetched: 0, inserted: 0, updated: 0, unchanged: 0 };
+	const failures = scrape.stats.filter((s) => s.status !== "ok");
+
+	if (asJson) {
+		console.log(
+			JSON.stringify(
+				{
+					at: new Date().toISOString(),
+					scrape: { totals, stale_marked: scrape.stale_marked, failed: failures },
+					digest,
+				},
+				null,
+				2,
+			),
+		);
+	} else {
+		if (!quiet || totals.inserted > 0 || totals.updated > 0 || failures.length > 0) {
+			const ok = scrape.stats.length - failures.length;
+			console.log(
+				`Scrape: ${ok}/${scrape.stats.length} sources · new ${totals.inserted} · changed ${totals.updated}` +
+					(scrape.stale_marked ? ` · stale ${scrape.stale_marked}` : "") +
+					(failures.length ? ` · failed ${failures.length}` : ""),
+			);
+			for (const f of failures) console.log(`  ! ${f.source}: ${f.error}`);
+		}
+		printDigest(digest, { limit: Number.isFinite(top) ? top : 10, quiet });
+	}
+
+	mkdirSync(EXPORT_DIR, { recursive: true });
+	writeFileSync(
+		path.join(EXPORT_DIR, "last-daily.json"),
+		JSON.stringify(
+			{
+				at: new Date().toISOString(),
+				scrape: totals,
+				digest: {
+					new: digest.new_count,
+					shortlisted: digest.totals.shortlisted,
+					total: digest.totals.total,
+					dropped: digest.dropped_count,
+				},
+			},
+			null,
+			2,
+		),
+	);
+}
+
+function cmdTabs(args: ParsedArgs): void {
+	const db = openDb();
+	const registered = readApplyTabs();
+	const live = new Map<string, Set<number>>();
+	for (const b of allBrowserTabs()) live.set(b.key, new Set(b.tabs.map((t) => t.id)));
+	const rows = Object.values(registered)
+		.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))
+		.map((rec) => {
+			const job = db.query("SELECT status FROM jobs WHERE id = ?").get(rec.job_id) as { status?: string } | null;
+			const app = db
+				.query("SELECT status, confirmation FROM applications WHERE job_id = ? ORDER BY id DESC LIMIT 1")
+				.get(rec.job_id) as { status?: string; confirmation?: string | null } | null;
+			return {
+				...rec,
+				application_status: app?.status ?? job?.status ?? "prepared",
+				confirmation: app?.confirmation ?? null,
+				alive: live.get(rec.browser_key)?.has(rec.tab_id) ?? false,
+			};
+		});
+	if (args.flags.json) {
+		console.log(JSON.stringify(rows, null, 2));
+		return;
+	}
+	if (!rows.length) {
+		console.log("No application tabs yet. Run `bun src/cli.ts apply <rank|id|url>` — each job opens in its own labeled tab.");
+		return;
+	}
+	console.log(`Application browser tabs (${rows.length})`);
+	for (const r of rows) {
+		const mark = r.alive ? "●" : "○";
+		const pane = r.pane_block ? ` pane=${r.pane_block}` : "";
+		console.log(
+			`${mark} [${r.application_status}] ${r.company ?? "?"} — ${r.title.slice(0, 52)}\n   browser=${r.browser_key} tab=${r.tab_id}${pane} · ${r.url}`,
+		);
+	}
+}
+
+function cmdDedupe(): void {
+	const db = openDb();
+	const mergedNow = mergeDuplicateJobs(db);
+	const total = Number((db.query("SELECT COUNT(*) AS n FROM jobs").get() as any)?.n ?? 0);
+	const migrated = getMeta(db, "dedupe_merged_v2") ?? "0";
+	console.log(`Dedupe: ${total} unique openings stored · merged this pass ${mergedNow} · merged in migration ${migrated}`);
+}
+
+function cmdCleanup(args: ParsedArgs): void {
+	const db = openDb();
+	const scoring = loadScoring();
+	const daysRaw = Number(flagString(args.flags.days) ?? scoring.storage?.raw_retention_days ?? 14);
+	const keepRaw = Number(flagString(args.flags["keep-latest"]) ?? scoring.storage?.keep_latest_raw_runs ?? 3);
+	const maxRaw = Number(flagString(args.flags["max-runs"]) ?? scoring.storage?.max_raw_runs ?? 10);
+	const report = cleanupData(db, {
+		rawRetentionDays: Number.isFinite(daysRaw) ? daysRaw : 14,
+		keepLatestRaw: Number.isFinite(keepRaw) ? keepRaw : 3,
+		maxRawRuns: Number.isFinite(maxRaw) ? maxRaw : 10,
+		vacuum: Boolean(args.flags.vacuum),
+		pruneNonInternships: Boolean(args.flags["prune-non-internships"]),
+		dryRun: Boolean(args.flags["dry-run"]),
+	});
+	if (args.flags.json) {
+		console.log(JSON.stringify(report, null, 2));
+		return;
+	}
+	const mb = (n: number) => `${(n / 1_048_576).toFixed(1)} MB`;
+	console.log(`Cleanup${args.flags["dry-run"] ? " (dry run)" : ""}`);
+	console.log("─".repeat(64));
+	console.log(`interrupted runs fixed : ${report.interrupted_runs}`);
+	console.log(`raw dirs pruned        : ${report.raw.removed.length} (kept ${report.raw.kept}, freed ${mb(report.raw.freed_bytes)})`);
+	if (args.flags["prune-non-internships"]) {
+		console.log(`non-internship jobs    : matched ${report.pruned_jobs.matched}, deleted ${report.pruned_jobs.deleted}`);
+	}
+	console.log(`database size          : ${mb(report.db_size_before)} → ${mb(report.db_size_after)}${report.vacuumed ? " (vacuumed)" : ""}`);
+	console.log(`raw data size          : ${mb(report.raw_size_after)}`);
 }
 
 async function cmdApply(args: ParsedArgs): Promise<void> {
 	const selector = args.positional[0];
 	if (!selector) {
-		console.error("Usage: bun src/cli.ts apply <rank|id|url> [--page-file <page.json>]");
+		console.error("Usage: bun src/cli.ts apply <rank|id|url> [--pane] [--reuse]");
 		process.exit(1);
 	}
-	const pageFile = flagString(args.flags["page-file"]);
-	const result = await prepareApplication(selector, { pageFile });
+	const mode: ApplyBrowserMode = args.flags.pane ? "pane" : args.flags.reuse ? "reuse" : "tab";
+	const result = await prepareApplication(selector, { mode });
 	console.log(`\nPrepared application: ${result.job.title} — ${result.job.company ?? "?"}`);
+	console.log(
+		`Browser ${result.browser.mode === "pane" ? "pane" : "tab"} : key=${result.browser.key} tab=${result.browser.tab} (${result.browser.reused ? "reused" : "new"}) · ${result.browser.label}`,
+	);
 	console.log(`Page         : ${result.page.title || "(no title)"}\n               ${result.page.url}`);
 	console.log(`Packet       : ${result.packet_dir}`);
 	console.log(`Resume PDF   : ${result.resume_pdf ?? "(tailor failed — using master resume)"}`);
-	console.log(`Resume upload: ${result.resume_rel_path} (project-relative, for the Browser tool 'upload')`);
 	console.log(`\nNext: ${result.next}`);
 	console.log("\n---JSON---");
 	console.log(JSON.stringify(result, null, 2));
 }
 
-async function cmdWidgetData(): Promise<void> {
-	console.log(JSON.stringify(widgetSnapshot()));
-}
-
-async function cmdWidgetJob(args: ParsedArgs): Promise<void> {
-	const id = args.positional[0];
-	if (!id) {
-		console.error("Usage: bun src/cli.ts widget-job <job-id>");
-		process.exit(1);
-	}
-	console.log(JSON.stringify(widgetJobDetail(id)));
-}
-
-async function cmdWidgetRefresh(): Promise<void> {
-	const summary = await widgetRefresh();
-	console.log(JSON.stringify(summary));
-}
-
-function cmdClose(args: ParsedArgs): void {
-	const selector = args.positional[0];
-	if (!selector) {
-		console.error(`Usage: bun src/cli.ts close <rank|id|url> [--reason "..."]`);
-		process.exit(1);
-	}
-	const result = closeJob(selector, flagString(args.flags.reason));
-	console.log(JSON.stringify(result, null, 2));
-}
-
-function cmdAutofillScript(): void {
-	console.log(autofillScript());
-}
-
 function cmdRecord(args: ParsedArgs): void {
 	const selector = args.positional[0];
 	if (!selector) {
-		console.error(`Usage: bun src/cli.ts record <rank|id> --confirmation "..." [--notes "..."]`);
+		console.error("Usage: bun src/cli.ts record <rank|id> --confirmation \"...\" [--notes \"...\"]");
 		process.exit(1);
 	}
 	const result = recordApplication(selector, {
@@ -214,6 +311,25 @@ function cmdRecord(args: ParsedArgs): void {
 		status: flagString(args.flags.status) ?? "applied",
 	});
 	console.log(JSON.stringify(result, null, 2));
+}
+
+async function cmdBrowserOpen(args: ParsedArgs): Promise<void> {
+	const url = args.positional[0];
+	const session = await ensureBrowserPane(url || "about:blank");
+	let tabId = session.tabId;
+	if (!session.created && url) tabId = await navigateTab(session.browserKey, tabId, url);
+	const page = currentTabInfo(session.browserKey, tabId);
+	console.log(
+		JSON.stringify(
+			{
+				browser: { key: session.browserKey, tab: tabId, created: session.created },
+				block_id: session.blockId,
+				page,
+			},
+			null,
+			2,
+		),
+	);
 }
 
 function sourceDocMarkdown(): string {
@@ -234,10 +350,10 @@ function sourceDocMarkdown(): string {
 	lines.push("| What | Where |");
 	lines.push("|---|---|");
 	lines.push("| Raw scraped payloads (one JSON per line) | `data/raw/<timestamp>/<source>.jsonl` |");
-	lines.push("| Normalized + deduped jobs | `data/jobs.db` (SQLite table `jobs`, unique `dedupe_key`) |");
+	lines.push("| Normalized + deduped jobs | `data/jobs.db` (SQLite table `jobs`, unique `dedupe_key = company::title`, locations merged) |");
 	lines.push("| Run log | `data/jobs.db` (table `runs`) + `data/exports/last-scrape.json` |");
-	lines.push("| Browser captures (agent-collected) | `.state/captured/<source>.json` |");
-	lines.push("| Ranked shortlist | `data/exports/ranked.json`, `data/exports/ranked.md` |");
+	lines.push("| Daily delta + state | `data/exports/digest.md`, `data/exports/digest.json`, `data/exports/last-daily.json`, DB `digest_seen` |");
+	lines.push("| Ranked shortlist (full) | `data/exports/ranked.json`, `data/exports/ranked.md` |");
 	lines.push("| Applications + tailored resumes | `data/jobs.db` (`applications`) + `data/exports/applications/<job-id>/` |");
 	lines.push("");
 	lines.push("## Sources");
@@ -246,8 +362,9 @@ function sourceDocMarkdown(): string {
 	lines.push("|---|---|---|---|---|---|");
 	for (const s of cfg.sources) {
 		const where = s.endpoint ?? (s.category_urls ? `${s.category_urls.length} category pages` : s.home);
+		const method = s.ats_endpoint ?? s.method ?? "";
 		lines.push(
-			`| **${s.name}** (${s.id}) | ${s.enabled ? "✅" : "—"} | ${s.method} | \`${where}\` | ${s.auth_required ? "yes" : "no"} | ${s.notes ?? ""} |`,
+			`| **${s.name}** (\`${s.id}\`) | ${s.enabled ? "✅" : "—"} | ${s.method} | \`${where}\` | ${s.auth_required ? "yes" : "no"} | ${s.notes ?? ""} |`,
 		);
 	}
 	lines.push("");
@@ -263,10 +380,11 @@ function sourceDocMarkdown(): string {
 	lines.push("## Fetch + guardrail rules");
 	lines.push("");
 	lines.push("- Public JSON/HTML endpoints first; company ATS boards polled directly (no browser).");
-	lines.push("- Browser-rendered sources (Naukri, Indeed, Foundit, YC, Instahyre, Startup Jobs, LinkedIn) are visited by the agent through the Pi Roam Browser widget (`forktheseguys__browser__tools__*`, the panel on the right of the chat); `bun src/cli.ts browser-plan` prints the URLs + extraction JS and `bun src/cli.ts ingest` stores the capture.");
-	lines.push("- No captcha bypass, no login automation; a captcha/login wall stops the source and is reported. Sign in manually in the Browser panel; its session persists per project.");
-	lines.push("- Politeness delays between requests (per-source `rate_limit_ms`), global parallelism capped for board fetches (4 workers).");
-	lines.push("- Raw payloads are saved before normalization; dedupe merges cross-source duplicates but keeps every source reference in `sources_json`.");
+	lines.push("- Naukri uses the visible right-side `terminal-browser` pane and DOM extraction; the internal `/jobapi/v3/search` returns 406 recaptcha, so it is never called.");
+	lines.push("- No captcha bypass, no login automation; captcha/login wall stops the source and is reported.");
+ 	lines.push("- Politeness delays between requests (per-source `rate_limit_ms`), global parallelism capped for board fetches (4 workers).");
+	lines.push("- Raw payloads are saved before normalization; dedupe is by canonical `company::title` (no city) plus same-company apply URL, merging locations and keeping every source reference in `sources_json`. Jobs unseen for 14 days become `stale` and leave the digest.");
+	lines.push("- Daily automation: `bun src/cli.ts daily` scrapes, ranks and prints ONLY shortlisted jobs not shown in a previous digest (delta); schedule with `bun src/cli.ts schedule --install`.");
 	lines.push("- LinkedIn / Wellfound / YC / Workday per-company are registered as disabled (Tier 2) until a browser-session phase enables them.");
 	lines.push("");
 	return lines.join("\n");
@@ -281,6 +399,52 @@ async function cmdLogin(args: ParsedArgs): Promise<void> {
 	const result = await loginSite(target);
 	console.log(JSON.stringify(result, null, 2));
 	if (!result.ok) process.exitCode = 2;
+}
+
+async function cmdDashboard(args: ParsedArgs): Promise<void> {
+	const res = writeJobsHtml();
+	console.log(`HTML dashboard: ${res.file}`);
+	console.log(`Jobs: ${res.total} · shortlisted: ${res.shortlisted} · paid internships: ${res.paid}`);
+	if (args.flags["no-open"]) return;
+	const url = `file://${path.resolve(res.file)}`;
+	const session = await ensureBrowserPane(url);
+	let tabId = session.tabId;
+	if (!session.created) tabId = await navigateTab(session.browserKey, tabId, url);
+	console.log(
+		JSON.stringify(
+			{
+				browser: { key: session.browserKey, tab: tabId },
+				page: currentTabInfo(session.browserKey, tabId),
+			},
+			null,
+			2,
+		),
+	);
+}
+
+async function cmdSchedule(args: ParsedArgs): Promise<void> {
+	if (args.flags.uninstall) {
+		console.log(JSON.stringify(await uninstallSchedule(), null, 2));
+		return;
+	}
+	if (args.flags.install) {
+		const time = flagString(args.flags.time) ?? "08:00";
+		const res = await installSchedule(time);
+		console.log(JSON.stringify({ installed: res.ok, ...res }, null, 2));
+		if (res.ok) {
+			console.log(
+				`\nDaily job installed: ${res.time} → ${res.script} (runs \`daily --no-browser --quiet\`, log: ${res.log}).`,
+			);
+			console.log("Browser sources (Naukri/Indeed/YC/...) still run when you invoke `bun src/cli.ts daily` inside Rex.");
+		}
+		return;
+	}
+	if (!args.flags.status) writeDailyScript();
+	const status = scheduleStatus();
+	console.log(JSON.stringify(status, null, 2));
+	if (!args.flags.status) {
+		console.log("\nUsage: bun src/cli.ts schedule [--install|--uninstall|--status] [--time 08:00]");
+	}
 }
 
 function cmdSources(args: ParsedArgs): void {
@@ -328,26 +492,31 @@ function cmdDoctor(): void {
 		const summary = Object.entries(status)
 			.map(([site, s]) => `${site}:${s.ready ? "✓" : "—"}`)
 			.join(" ");
-		checks.push(["login creds", Object.values(status).some((s) => s.ready), summary || "none (manual sign-in in Browser panel works)"]);
+		checks.push(["login creds", Object.values(status).some((s) => s.ready), summary || "none"]);
 	} else {
-		checks.push(["env file", false, ".env missing (optional — manual sign-in in Browser panel works)"]);
+		checks.push(["env file", false, ".env missing (create with JOB_EMAIL/JOB_PASSWORD)"]);
 	}
 
 	let jobCount = 0;
 	try {
 		const db = openDb();
 		jobCount = Number((db.query("SELECT COUNT(*) AS n FROM jobs").get() as any)?.n ?? 0);
-		checks.push(["database", existsSync(path.join(DATA_DIR, "jobs.db")), `${jobCount} jobs stored`]);
+		const integrity = String((db.query("PRAGMA quick_check").get() as any)?.quick_check ?? "unknown");
+		const dupKeys = Number(
+			((db.query("SELECT COUNT(*) - COUNT(DISTINCT dedupe_key) AS n FROM jobs").get() as any)?.n ?? 0),
+		);
+		const running = Number((db.query("SELECT COUNT(*) AS n FROM runs WHERE status = 'running'").get() as any)?.n ?? 0);
+		const dbSize = existsSync(path.join(DATA_DIR, "jobs.db")) ? statSync(path.join(DATA_DIR, "jobs.db")).size : 0;
+		checks.push(["database", existsSync(path.join(DATA_DIR, "jobs.db")), `${jobCount} jobs stored · ${(dbSize / 1_048_576).toFixed(1)} MB`]);
+		checks.push(["db integrity", integrity === "ok", integrity]);
+		checks.push(["duplicate keys", dupKeys === 0, dupKeys === 0 ? "0 duplicates" : `${dupKeys} duplicate dedupe keys`]);
+		checks.push(["interrupted runs", running === 0, running === 0 ? "none pending" : `${running} running (run cleanup)`]);
 	} catch (err) {
 		checks.push(["database", false, err instanceof Error ? err.message : String(err)]);
 	}
 
-	const capturedDir = path.join(STATE_DIR, "captured");
-	checks.push([
-		"browser widget",
-		true,
-		`Pi Roam Browser panel (forktheseguys.browser): drive with forktheseguys__browser__tools__*; captures in ${existsSync(capturedDir) ? ".state/captured" : ".state/captured (made on first ingest)"}`,
-	]);
+	const browsers = listBrowsers();
+	checks.push(["browser pane", browsers.browsers.length > 0, browsers.browsers.map((b) => b.key).join(", ") || "none (run browser-open)"]);
 
 	console.log("\nDoctor\n" + "─".repeat(80));
 	for (const [name, ok, detail] of checks) console.log(`${ok ? "✓" : "✗"} ${name.padEnd(22)} ${detail}`);
@@ -363,17 +532,26 @@ async function main(): Promise<void> {
 		case "scrape":
 			await cmdScrape(args);
 			break;
-		case "browser-plan":
-			await cmdBrowserPlan(args);
-			break;
-		case "ingest":
-			await cmdIngest(args);
-			break;
 		case "rank":
 			cmdRank(args);
 			break;
-		case "resolve":
-			await cmdResolve(args);
+		case "daily":
+			await cmdDaily(args);
+			break;
+		case "digest":
+			cmdDigest(args);
+			break;
+		case "tabs":
+			cmdTabs(args);
+			break;
+		case "dedupe":
+			cmdDedupe();
+			break;
+		case "cleanup":
+			cmdCleanup(args);
+			break;
+		case "schedule":
+			await cmdSchedule(args);
 			break;
 		case "apply":
 			await cmdApply(args);
@@ -381,24 +559,14 @@ async function main(): Promise<void> {
 		case "login":
 			await cmdLogin(args);
 			break;
-
-		case "close":
-			cmdClose(args);
-			break;
-		case "autofill-script":
-			cmdAutofillScript();
+		case "dashboard":
+			await cmdDashboard(args);
 			break;
 		case "record":
 			cmdRecord(args);
 			break;
-		case "widget-data":
-			await cmdWidgetData();
-			break;
-		case "widget-job":
-			await cmdWidgetJob(args);
-			break;
-		case "widget-refresh":
-			await cmdWidgetRefresh();
+		case "browser-open":
+			await cmdBrowserOpen(args);
 			break;
 		case "sources":
 			cmdSources(args);

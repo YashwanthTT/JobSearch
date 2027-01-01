@@ -56,13 +56,64 @@ export function slugify(input: unknown): string {
 		.replace(/^-+|-+$/g, "");
 }
 
-const TITLE_SUFFIXES =
-	/-(intern|internship|summer-intern|summer-internship|fresher|trainee|graduate-trainee|graduate-engineer-trainee|apprentice)$/g;
+const TITLE_SUFFIX =
+	/-(intern|interns|internship|internships|summer-intern|summer-internship|summer|fresher|trainee|graduate-trainee|graduate-engineer-trainee|apprentice|remote|wfh|work-from-home|work-from-office|onsite|hybrid|20[2-3]\d)$/;
+const TITLE_LOCATION_TAG =
+	/^\s*(remote|wfh|work from home|work from office|hybrid|onsite|on-site|bengaluru|bangalore|bengalooru|hyderabad|pune|mumbai|chennai|delhi|ncr|gurgaon|gurugram|noida|kolkata|ahmedabad|jaipur|kochi|coimbatore|india|pan india|anywhere)\s*$/i;
 
+/**
+ * Canonical form of a job title for dedupe: lowercased, punctuation-free, with
+ * location/remote tags and trailing intern/trainee/remote qualifiers stripped.
+ * "Software Engineer Intern (Remote)" and "Software Engineer Internship - WFH"
+ * both become "software-engineer".
+ */
 export function titleCore(title: unknown): string {
-	let s = slugify(title);
-	s = s.replace(TITLE_SUFFIXES, "");
+	let s = clean(title).toLowerCase();
+	// Drop parenthetical/bracketed location or arrangement tags: "(Remote)", "[WFH]".
+	s = s.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (_m, a, b) => {
+		const inner = String(a ?? b ?? "").trim();
+		return TITLE_LOCATION_TAG.test(inner) ? " " : ` ${inner} `;
+	});
+	s = slugify(s);
+	// Strip trailing qualifiers repeatedly ("...-intern-remote" -> "...").
+	for (let i = 0; i < 4; i++) {
+		const next = s.replace(TITLE_SUFFIX, "");
+		if (next === s) break;
+		s = next;
+	}
 	return s || "role";
+}
+
+const COMPANY_SUFFIXES =
+	/-(pvt-)?(ltd|limited|llp|inc|incorporated|corp|corporation|private-limited|private-limited-company)$/;
+
+/** Canonical company slug for dedupe: strips legal suffixes (Pvt Ltd, LLP, Inc…). */
+export function companyCore(company: unknown): string {
+	let s = slugify(company) || "unknown";
+	for (let i = 0; i < 2; i++) {
+		const next = s.replace(COMPANY_SUFFIXES, "");
+		if (next === s) break;
+		s = next;
+	}
+	return s || "unknown";
+}
+
+/** Normalize a URL for duplicate detection: lowercase host, no hash, no tracking params, no trailing slash. */
+export function canonicalUrl(input: unknown): string {
+	const raw = clean(input);
+	if (!raw) return "";
+	try {
+		const u = new URL(raw);
+		for (const key of [...u.searchParams.keys()]) {
+			if (/^(utm_|ref$|referrer$|src$|source$|gh_src$|lever-origin$|lever-source$)/i.test(key)) u.searchParams.delete(key);
+		}
+		u.hash = "";
+		u.hostname = u.hostname.toLowerCase().replace(/^www\./, "");
+		if (u.pathname !== "/") u.pathname = u.pathname.replace(/\/+$/, "");
+		return u.toString();
+	} catch {
+		return raw.replace(/\/+$/, "").toLowerCase();
+	}
 }
 
 export function escapeRegex(value: string): string {

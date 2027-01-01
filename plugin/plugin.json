@@ -1,8 +1,0 @@
-{
-	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "local.jobs-factory",
-	"version": "0.4.0",
-	"title": "Jobs Factory",
-	"description": "A job factory beside the chat: scrape and rank paid internships, browse and inspect them, and start an application in the Browser panel — without spending chat tokens on the list.",
-	"requires": ["pi.sessions", "pi.transcript"]
-}

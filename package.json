@@ -4,20 +4,24 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "daily": "bun src/cli.ts daily",
+    "daily:fast": "bun src/cli.ts daily --no-browser",
     "scrape": "bun src/cli.ts scrape",
     "scrape:fast": "bun src/cli.ts scrape --no-browser",
-    "browser-plan": "bun src/cli.ts browser-plan",
-    "ingest": "bun src/cli.ts ingest",
     "rank": "bun src/cli.ts rank",
-    "resolve": "bun src/cli.ts resolve",
+    "rank:all": "bun src/cli.ts rank --all",
+    "digest": "bun src/cli.ts digest",
+    "dedupe": "bun src/cli.ts dedupe",
+    "cleanup": "bun src/cli.ts cleanup",
+    "tabs": "bun src/cli.ts tabs",
+    "schedule": "bun src/cli.ts schedule",
     "apply": "bun src/cli.ts apply",
     "record": "bun src/cli.ts record",
-    "widget:data": "bun src/cli.ts widget-data",
-    "widget:refresh": "bun src/cli.ts widget-refresh",
+    "browser-open": "bun src/cli.ts browser-open",
+    "dashboard": "bun src/cli.ts dashboard",
     "sources": "bun src/cli.ts sources",
     "sources:doc": "bun src/cli.ts sources --write-doc",
     "doctor": "bun src/cli.ts doctor",
-    "close": "bun src/cli.ts close",
-    "autofill": "bun src/cli.ts autofill-script"
+    "test": "bun test"
   }
 }
