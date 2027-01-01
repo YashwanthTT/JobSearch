@@ -1,6 +1,6 @@
 import {
 	browserPageInfo,
-	ensureBrowserPane,
+	acquireScrapeTab,
 	evalJson,
 	markBrowserDone,
 	navigateTab,
@@ -39,7 +39,7 @@ export async function scrapeInstahyre(source: any): Promise<RawJob[]> {
 	const baseUrl: string = source.url ?? "https://www.instahyre.com/search-jobs/";
 	const maxPages = Number(source.max_pages ?? 2);
 	const waitMs = Number(source.wait_ms ?? 3000);
-	const session = await ensureBrowserPane(baseUrl);
+	const session = await acquireScrapeTab("instahyre", "about:blank");
 	let tabId = session.tabId;
 	const out: RawJob[] = [];
 	const seen = new Set<string>();
@@ -96,7 +96,7 @@ export async function scrapeInstahyre(source: any): Promise<RawJob[]> {
 				});
 			}
 			if (!fresh) break;
-			if (page < maxPages) await sleep(1200);
+			if (page < maxPages) await sleep(500);
 		}
 	} finally {
 		markBrowserDone(session.browserKey);

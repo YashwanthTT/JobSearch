@@ -1,6 +1,6 @@
 import {
 	browserPageInfo,
-	ensureBrowserPane,
+	acquireScrapeTab,
 	evalJson,
 	markBrowserDone,
 	navigateTab,
@@ -35,7 +35,7 @@ export async function scrapeLinkedin(source: any): Promise<RawJob[]> {
 	const location: string = source.location ?? "Bengaluru, Karnataka, India";
 	const maxPages = Number(source.max_pages ?? 1);
 	const waitMs = Number(source.wait_ms ?? 3500);
-	const session = await ensureBrowserPane("https://www.linkedin.com/jobs/");
+	const session = await acquireScrapeTab("linkedin", "about:blank");
 	let tabId = session.tabId;
 	const out: RawJob[] = [];
 
@@ -46,7 +46,7 @@ export async function scrapeLinkedin(source: any): Promise<RawJob[]> {
 					`https://www.linkedin.com/jobs/search?keywords=${encodeURIComponent(query)}&location=${encodeURIComponent(location)}` +
 					(page > 1 ? `&start=${(page - 1) * 25}` : "");
 				tabId = await navigateTab(session.browserKey, tabId, url);
-				await sleep(1500);
+				await sleep(600);
 				const info = browserPageInfo(session.browserKey, tabId);
 				if (/authwall|\/login|\/signup|sign in/i.test(`${info.url} ${info.title}`)) {
 					throw new Error(
@@ -82,7 +82,7 @@ export async function scrapeLinkedin(source: any): Promise<RawJob[]> {
 						raw: card,
 					});
 				}
-				if (page < maxPages) await sleep(1500);
+				if (page < maxPages) await sleep(600);
 			}
 		}
 	} finally {

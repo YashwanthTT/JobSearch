@@ -13,22 +13,28 @@ Everything lives inside this `Jobs/` folder. No global installs, no dependencies
 cd /Users/yashwanth/Developer/Portfolio/Jobs
 
 bun src/cli.ts doctor      # sanity check: config, DB, resume, browser pane
-bun src/cli.ts scrape      # scrape all enabled sites (saves raw + SQLite)
-bun src/cli.ts rank        # paid internships ≥ ₹20k → data/exports/ranked.md
+bun src/cli.ts daily       # daily run: scrape → dedupe → rank → ONLY new shortlisted jobs (delta)
+bun src/cli.ts scrape      # scrape all enabled sites (dedupe, stale aging; compact output)
+bun src/cli.ts rank        # paid internships ≥ ₹20k — default prints only NEW since last digest
+bun src/cli.ts rank --all  # full shortlist top list (when you want to browse)
+bun src/cli.ts digest      # re-print delta without re-ranking
+bun src/cli.ts tabs        # list each application's dedicated browser tab + status
+bun src/cli.ts dedupe      # re-run duplicate-opening merge (company + normalized title)
+bun src/cli.ts schedule --time 08:00 --install   # macOS launchd daily job (no-browser, quiet)
 bun src/cli.ts dashboard   # rebuild + open data/exports/jobs.html (all-jobs viewer)
-bun src/cli.ts apply "<job-link>"   # open link in right-side browser, build packet, apply
+bun src/cli.ts apply "<job-link>"   # opens a NEW labeled tab for this job, builds packet, applies
+bun src/cli.ts apply <id> --pane    # optional: dedicated browser pane per job
 bun src/cli.ts login naukri        # log in using Jobs/.env credentials (no secret printing)
 ```
 
-Or in Pi (project trust required), use the three slash commands:
+Or in Pi (project trust required), use the two slash commands:
 
 | Command | What it does |
 |---|---|
-| **`/scrape`** `[source ids / --no-browser]` | Runs `jobs-scrape` skill: fetches ApplyNest, Internshala, Unstop, Naukri, and company ATS boards → `data/raw/` + `data/jobs.db` |
-| **`/rank`** `[top N]` | Runs `jobs-rank` skill: scores every stored job, keeps **only paid internships with stipend > ₹20,000/month**, filters eligibility/location/freshness, writes the digest |
-| **`/apply`** `<job-url\|rank\|job-id>` | Runs `jobs-apply` skill: opens the given link in the terminal-browser pane on the **right side**, tailors the resume from the page JD, fills and submits the form, records the application |
+| **`/jobSearch`** `[--no-browser] [--top N] [--source ...]` | `jobSearch` skill: HTTP-first job fetch + dedupe + rank paid internships; prints **only newly shortlisted jobs** (delta digest). Nothing new = a single line. |
+| **`/jobApply`** `<job-url\|job-url...\|rank\|job-id>` | `jobApply` skill: applies to the exact link(s) the user gives in the right-side browser — opens each job in its **own labeled tab**, tailors the resume from the page JD, fills, submits, and records. Multiple links → one subagent per link (when the subagent plugin is available). |
 
-The matching skills live in `.pi/skills/jobs-scrape/`, `.pi/skills/jobs-rank/`, `.pi/skills/jobs-apply/` (also available as `/skill:jobs-scrape`, etc.).
+The two skills live in `.agents/skills/jobSearch/` and `.agents/skills/jobApply/` (project-level, usable by any coding agent; `.pi/skills` is a symlink so Pi sees the same two skills).
 
 ---
 
@@ -53,7 +59,7 @@ Full registry: **`config/sources.json`** · readable doc: **`docs/SOURCES.md`** 
 | **Instahyre** | Browser pane, structured data from page Angular scope — Indian startup jobs | ✅ |
 | **Startup Jobs** (`startup.jobs/internships`) | Browser pane DOM extraction of internship cards, 3 pages | ✅ |
 | **LinkedIn Jobs** | Browser connector implemented; log in manually in the right-side pane, then enable in `config/sources.json` | — |
-| Wellfound login search / Workday career sites | Registered as disabled Tier-2; ApplyNest apply URLs to Workday are opened by `/apply` | — |
+| Wellfound login search / Workday career sites | Registered as disabled Tier-2; ApplyNest apply URLs to Workday are opened by `jobApply` | — |
 
 **Where data is saved**
 
@@ -62,12 +68,14 @@ Full registry: **`config/sources.json`** · readable doc: **`docs/SOURCES.md`** 
 | Raw scraped payloads | `data/raw/<timestamp>/<source>.jsonl` |
 | Normalized, deduped jobs | `data/jobs.db` → table `jobs` |
 | Scrape run log | `data/jobs.db` → table `runs`; `data/exports/last-scrape.json` |
-| Ranked shortlist + digest | `data/exports/ranked.json`, `data/exports/ranked.md` |
+| Ranked shortlist (full) | `data/exports/ranked.json`, `data/exports/ranked.md` |
+| Daily delta digest + seen state | `data/exports/digest.json`, `data/exports/digest.md`, `data/exports/last-daily.json`, DB `digest_seen` |
+| Application browser tabs | `.state/apply-tabs.json` + `applications.browser_key/browser_tab/browser_pane` (`bun src/cli.ts tabs`) |
 | All-jobs HTML viewer | `data/exports/jobs.html` (auto-regenerated after scrape/rank; open with `bun src/cli.ts dashboard`) |
 | Application packets | `data/exports/applications/<job-id>/` (`jd.txt`, tailored `resume.pdf`, `resume.json`, `context.json`) |
 | Applications / events | `data/jobs.db` → tables `applications`, `events` |
 
-Cross-source duplicates are merged with `dedupe_key = company::title::city`; every source reference is kept in `sources_json`.
+Duplicates are merged with canonical **`dedupe_key = company::title`** (company legal suffixes and title location/intern/remote tags normalized; **city is not part of the key**). One opening posted in Bengaluru, Hyderabad and Remote becomes one row whose `location` is `Bengaluru | Hyderabad | Remote`. Same-company submissions sharing the same apply URL also merge. Every source reference is kept in `sources_json`. Jobs not seen in any scrape for 14 days (`config/scoring.json → staleness.stale_after_days`) become `stale` and drop out of ranking/digest until they reappear.
 
 ---
 
@@ -75,7 +83,9 @@ Cross-source duplicates are merged with `dedupe_key = company::title::city`; eve
 
 `bun src/cli.ts rank` first applies the **paid internship filter** (`config/scoring.json` → `internship_filter`), then scores the rest 0–100 using `config/scoring.json` + `config/profile.json` + skills from `resume/master.json`:
 
-**Hard filter — only paid internships above ₹20,000/month:**
+**Scope:** all SWE/tech tracks — SWE/SDE, AI/ML, data, cloud/DevOps/platform, cybersecurity, QA/testing, mobile, web/frontend/backend/full-stack, embedded and other tech roles (search queries and role keywords cover each track).
+
+**Hard filter — only paid internships above ₹20,000/month (do not relax unless asked):**
 - Full-time jobs are skipped (`not an internship`).
 - Stipend is parsed from `compensation` (`₹25,000 /month`, `25k - 35k /month`, ranges → max, `LPA` → /12, Indian commas):
   `Unpaid` → skipped · `Not disclosed`/missing → skipped (cannot verify >₹20k) · below ₹20,000 → skipped.
@@ -113,19 +123,19 @@ What it gives you:
 - Search across title, company, location, skills and description.
 - One-click views: **All** · **Shortlisted** · **Paid internships** · **Applied / prepared**.
 - Filters: source, type (internship/job), location bucket (Bengaluru / Remote-WFH / Other), sort (score, rank, stipend, newest, company, title), load-more pagination (60 at a time).
-- Each card: rank/score/status badges, location + work mode, stipend, matched skills, ranking reasons + gaps, description expander, direct apply link, source link, and the job id for `/apply <id>`.
+- Each card: rank/score/status badges, location + work mode, stipend, matched skills, ranking reasons + gaps, description expander, direct apply link, source link, and the job id for `jobApply`.
 - You can also open `data/exports/jobs.html` directly in Chrome/Safari.
 
 ---
 
-## How `/apply` works
+## How `jobApply` works
 
-1. `bun src/cli.ts apply <url|rank|job-id>` resolves the job (a bare link becomes a manual job record), ensures the **right-side terminal-browser pane** exists (`rex split --split=right ... terminal-browser open <url>`) and navigates it to the link.
+1. `bun src/cli.ts apply <url|rank|job-id>` resolves the job (a bare link becomes a manual job record), ensures the **right-side terminal-browser pane** exists (`rex split --split=right ... terminal-browser open <url>`), and opens the job in **its own labeled tab** (`Apply · Company — Role`). Each application keeps its own tab; re-running the same job reuses its tab, and other jobs' tabs are never navigated away. Use `--pane` to give a job its own browser pane/split instead, or `bun src/cli.ts tabs` to list all application tabs with liveness/status.
 2. For a link, the page's visible text is read as the job description; creates `data/exports/applications/<job-id>/` with:
    - `jd.txt` — job description text
    - `resume.json` + `resume.pdf` — resume variant tailored to that JD (`resume/tailor.ts`, keyword re-rank only, no invented content)
    - `context.json` — job + browser key/tab + packet paths
-3. The agent (following `.pi/skills/jobs-apply/SKILL.md`) drives the page with:
+3. The agent (following `.agents/skills/jobApply/SKILL.md`) drives the page with:
    `terminal-browser action --browser <KEY> --tab <TAB> -- snapshot | fill | click | select | upload | eval | ...`
    using the real profile (`config/profile.json`, `resume/master.json`) and uploading the tailored `resume.pdf`.
 4. Stops and asks you on: captcha, OTP/2FA, assessments/payments, ambiguous fields, or substantive custom essays.
@@ -141,7 +151,9 @@ JOB_EMAIL=you@gmail.com
 JOB_PASSWORD=your-app-password
 ```
 
-When a job page requires login, just **log in manually in the browser pane on the right** — the terminal-browser session persists across `/apply` runs on Naukri, Indeed, LinkedIn, Wellfound, etc.
+You are already logged in on job sites (the terminal-browser session persists across `jobApply` runs on Naukri, Indeed, LinkedIn, Wellfound, etc.). When a login/SSO prompt still appears, the `jobApply` skill simply clicks **"Continue with Google"** and continues.
+
+**Gmail guardrail:** if a site sends an email verification code or link, the user opens Gmail themselves; the agent reads only that specific verification detail from the open Gmail tab (or uses the code the user provides). It never logs in to Gmail, never browses unrelated emails, and never asks for passwords.
 
 Optional helper (uses the `.env` entries):
 
@@ -155,7 +167,7 @@ Guardrails enforced in code (see comments in `.env` and `src/login.ts`):
 - The password is passed via stdin (never process arguments); the transient browser auth profile is deleted right after the login attempt.
 - Captcha / OTP / 2FA / security checks are never bypassed — the login stops and asks you to finish that step in the browser pane.
 
-**Guardrails:** captcha/login/OTP are never bypassed or automated; no fabricated answers; no batch auto-submit without `config/allowlist.json`; every step logged in `events`.
+**Guardrails:** login uses the existing session / **Continue with Google** click; Gmail verification detail comes only from the user-opened Gmail; captcha and account-password/2FA challenges are never bypassed or automated; no fabricated answers; no batch auto-submit without `config/allowlist.json`; every step logged in `events`.
 
 ---
 
@@ -167,7 +179,7 @@ Guardrails enforced in code (see comments in `.env` and `src/login.ts`):
 | `master.json` | **Editable source of truth** (contact, education, Igris Lab internship, skills, projects, CodeFury award) |
 | `resume.typ` | ATS-friendly Typst template (single page, US Letter) |
 | `build.ts` | `bun build.ts` → rebuilds `resume.pdf` from `master.json` |
-| `tailor.ts` | JD keyword re-rank → `variants/<slug>.json` + `.pdf` (or packet dir via `/apply`) |
+| `tailor.ts` | JD keyword re-rank → `variants/<slug>.json` + `.pdf` (or packet dir via `jobApply`) |
 | `variants/` | Manual per-job variants; `README.md` documents usage |
 
 Update `master.json` whenever your resume changes; ranking skills and all future applications pick it up automatically.
@@ -182,7 +194,7 @@ Update `master.json` whenever your resume changes; ranking skills and all future
 | `config/sources.json` | Website registry: enabled sources, endpoints, queries, rate limits, notes |
 | `config/companies.json` | 55 verified company ATS boards (greenhouse/lever/ashby/smartrecruiters slugs) |
 | `config/scoring.json` | Ranking weights, **paid-internship filter (only internships, ≥ ₹20,000/month)**, role keywords, exclusions, location rules, source confidence, threshold |
-| `config/allowlist.json` | Companies/ATS allowed for automated pipeline auto-submit (currently `dry_run`, empty — manual `/apply` works regardless) |
+| `config/allowlist.json` | Companies/ATS allowed for automated pipeline auto-submit (currently `dry_run`, empty — manual `jobApply` works regardless) |
 
 ---
 
@@ -192,22 +204,26 @@ Update `master.json` whenever your resume changes; ranking skills and all future
 Jobs/
 ├── README.md                    this file
 ├── .env / .env.example          login credentials (git-ignored, chmod 600) + guardrail comments
-├── package.json                 bun scripts (scrape, rank, apply, record, login, dashboard, doctor, sources)
+├── package.json                 bun scripts (daily, scrape, rank, digest, dedupe, tabs, schedule, apply, record, login, dashboard, doctor, sources)
 ├── config/                      profile, sources, companies, scoring, allowlist
 ├── docs/SOURCES.md              generated source registry (websites + methods)
 ├── resume/                      master resume + Typst template + tailor/build scripts
 ├── src/
-│   ├── cli.ts                   entrypoint (scrape | rank | apply | record | login | dashboard | browser-open | sources | doctor)
-│   ├── scrape.ts                parallel HTTP scrape + sequential browser sources
-│   ├── rank.ts                  scoring engine + paid-internship filter + digest
+│   ├── cli.ts                   entrypoint (daily | scrape | rank | digest | dedupe | tabs | schedule | apply | record | login | dashboard | browser-open | sources | doctor)
+│   ├── scrape.ts                parallel HTTP scrape + sequential browser sources + stale aging
+│   ├── rank.ts                  scoring engine + paid-internship filter
+│   ├── digest.ts                delta digest (only unseen shortlisted jobs) + digest.md/json
+│   ├── schedule.ts              ops/daily.sh + macOS launchd daily job
 │   ├── html.ts                  generates data/exports/jobs.html (all-jobs dashboard)
-│   ├── apply.ts                 browser open + JD fetch + application packet + record
+│   ├── apply.ts                 per-job browser tab/pane + JD fetch + application packet + record
 │   ├── login.ts                 optional .env-based login helper (manual login in pane is default)
 │   ├── connectors/              applynest, ats, internshala, unstop, naukri, indeed, foundit, freshersworld, remoteok, remotive, yc, wellfound, instahyre, startupjobs, linkedin
 │   └── lib/                     db, browser (terminal-browser + rex right split), http, text, skills, stipend, env, config
 ├── ops/browser-pane.sh          ensure right-side browser pane directly from shell
-├── .pi/skills/                  jobs-scrape, jobs-rank, jobs-apply (skills)
-├── .pi/prompts/                 /scrape, /rank, /apply (slash commands)
+├── ops/daily.sh                 generated headless daily runner (schedule)
+├── .agents/skills/              jobSearch (fetch + rank), jobApply (apply) — shared across coding agents
+├── .pi/skills -> ../.agents/skills   symlink so Pi loads the same two skills
+├── .pi/prompts/                 /jobSearch, /jobApply (slash commands)
 ├── data/                        raw payloads, jobs.db, exports (gitignored)
 └── .state/browser.json          dedicated browser pane id + key (gitignored)
 ```
@@ -215,6 +231,7 @@ Jobs/
 ## Notes / limits
 
 - Scraping all enabled sources: HTTP sources run in parallel (~25 s), then browser sources (Naukri, Indeed, Foundit, YC, Instahyre, Startup Jobs) run sequentially in the right-side browser pane (~2–3 min total). Be polite, don't loop it continuously.
-- Naukri/Indeed cards don't include full descriptions; the full JD is loaded in the browser at `/apply` time (and the tailored resume is built from what's stored — you can paste a fuller JD and re-run `resume/tailor.ts` if needed).
-- `data/jobs.db` is ~100 MB after a full scrape of 9.5k jobs (raw JSON stored for every listing). Safe to delete and rebuild with `/scrape` + `/rank`.
+- **Daily automation (token-light):** `bun src/cli.ts daily` scrapes, dedupes, ranks and prints only shortlisted jobs not shown in a previous digest — repeated runs show a single `0 new` line (or nothing with `--quiet`). Install a headless daily LaunchAgent with `bun src/cli.ts schedule --time 08:00 --install` (runs `daily --no-browser --quiet`, log `data/exports/daily.log`). Browser sources still run when you invoke `bun src/cli.ts daily` inside Rex.
+- Naukri/Indeed cards don't include full descriptions; the full JD is loaded in the browser at `jobApply` time (and the tailored resume is built from what's stored — you can paste a fuller JD and re-run `resume/tailor.ts` if needed).
+- `data/jobs.db` is ~100 MB after a full scrape of 9.5k jobs (raw JSON stored for every listing). Safe to delete and rebuild with `bun src/cli.ts scrape` + `rank`.
 - Disabled sources: LinkedIn (log in manually in the pane, then enable), Workday per-company adapters, Workable boards.

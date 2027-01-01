@@ -1,6 +1,6 @@
 import {
-	ensureBrowserPane,
-	evalJson,
+	acquireScrapeTab,
+	extractPage,
 	markBrowserDone,
 	navigateTab,
 	type BrowserSession,
@@ -10,7 +10,7 @@ import { clean, slugify, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
 const EXTRACT_JS = `
-JSON.stringify(Array.from(document.querySelectorAll('.srp-jobtuple-wrapper')).map(card => {
+Array.from(document.querySelectorAll('.srp-jobtuple-wrapper')).map(card => {
   const txt = (sel) => {
     const el = card.querySelector(sel);
     return el ? (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim() : '';
@@ -33,7 +33,7 @@ JSON.stringify(Array.from(document.querySelectorAll('.srp-jobtuple-wrapper')).ma
     tags: Array.from(card.querySelectorAll('.tag-li')).map(e => (e.textContent || '').trim()).filter(Boolean),
     snippet: (card.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 600)
   };
-}))
+})
 `;
 
 function isBlockedPage(title: string, url: string, bodySnippet: string): string | null {
@@ -55,7 +55,7 @@ async function waitForCards(session: BrowserSession, timeoutMs: number): Promise
 		} catch {
 			// page might be mid-navigation
 		}
-		await sleep(700);
+		await sleep(250);
 	}
 	return count;
 }
@@ -108,7 +108,7 @@ export async function scrapeNaukri(source: any): Promise<RawJob[]> {
 	const queries: string[] = source.queries ?? [];
 	const maxPages = Number(source.max_pages ?? 2);
 	const waitMs = Number(source.wait_ms ?? 2000);
-	const session = await ensureBrowserPane("https://www.naukri.com/");
+	const session = await acquireScrapeTab("naukri", "https://www.naukri.com/");
 	let tabId = session.tabId;
 	const out: RawJob[] = [];
 
@@ -126,23 +126,17 @@ export async function scrapeNaukri(source: any): Promise<RawJob[]> {
 					console.error(`  [naukri] navigation failed for "${query}" page ${page}: ${err instanceof Error ? err.message : String(err)}`);
 					break;
 				}
-				const count = await waitForCards({ ...session, tabId }, waitMs);
-				const info = evalJson<any>(
-					session.browserKey,
-					tabId,
-					"JSON.stringify({title:document.title,url:location.href,body:(document.body.innerText||'').slice(0,500)})",
-				);
-				const blocked = isBlockedPage(String(info?.title ?? ""), String(info?.url ?? ""), String(info?.body ?? ""));
-				if (blocked) throw new Error(`Naukri stopped: ${blocked} detected on ${info?.url ?? url}`);
-				if (!count) break;
-
-				const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-				if (!Array.isArray(cards) || !cards.length) break;
+				const extracted = await extractPage<any>(session.browserKey, tabId, EXTRACT_JS, Math.min(waitMs, 1800));
+				const blocked = isBlockedPage(extracted.title, extracted.url, extracted.body);
+				if (blocked) throw new Error(`Naukri stopped: ${blocked} detected on ${extracted.url || url}`);
+				const cards = extracted.cards;
+				if (!cards.length) break;
 				for (const card of cards) {
 					const mapped = mapCard(card);
 					if (mapped) out.push(mapped);
 				}
-				if (page < maxPages) await sleep(1200);
+				if (page === 1 && cards.length < 5) break;
+				if (page < maxPages) await sleep(500);
 			}
 		}
 	} finally {

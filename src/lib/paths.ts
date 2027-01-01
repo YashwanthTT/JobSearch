@@ -9,3 +9,5 @@ export const STATE_DIR = path.join(ROOT, ".state");
 export const DB_PATH = path.join(DATA_DIR, "jobs.db");
 export const RESUME_DIR = path.join(ROOT, "resume");
 export const BROWSER_STATE_PATH = path.join(STATE_DIR, "browser.json");
+export const APPLY_TABS_PATH = path.join(STATE_DIR, "apply-tabs.json");
+export const SCRAPE_TABS_PATH = path.join(STATE_DIR, "scrape-tabs.json");

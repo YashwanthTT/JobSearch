@@ -1,8 +1,18 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { currentTabInfo, ensureBrowserPane, evalJson, navigateTab } from "./lib/browser";import { openDb, findJobBySelector, nowIso, recordEvent, upsertApplication, upsertJobs } from "./lib/db";
+import {
+	allBrowserTabs,
+	currentTabInfo,
+	ensureBrowserPane,
+	evalJson,
+	labelTab,
+	navigateTab,
+	openBrowserPaneForJob,
+	openTabInBrowser,
+} from "./lib/browser";
+import { openDb, findJobBySelector, nowIso, recordEvent, upsertApplication, upsertJobs } from "./lib/db";
 import { sleep } from "./lib/http";
-import { EXPORT_DIR, ROOT } from "./lib/paths";
+import { APPLY_TABS_PATH, EXPORT_DIR, ROOT, STATE_DIR } from "./lib/paths";
 import { clean } from "./lib/text";
 import type { JobRow } from "./lib/types";
 
@@ -127,6 +137,55 @@ function runResumeTailor(job: JobRow, packetDir: string, jdPath: string): { ok: 
 	return { ok: true, pdf };
 }
 
+export type ApplyBrowserMode = "tab" | "pane" | "reuse";
+
+export interface ApplyTabRecord {
+	job_id: string;
+	company: string | null;
+	title: string;
+	url: string;
+	browser_key: string;
+	tab_id: number;
+	pane_block?: string | null;
+	mode: ApplyBrowserMode;
+	created_at: string;
+	updated_at: string;
+}
+
+/** Registry of the browser tab/pane dedicated to each job application (.state/apply-tabs.json). */
+export function readApplyTabs(): Record<string, ApplyTabRecord> {
+	if (!existsSync(APPLY_TABS_PATH)) return {};
+	try {
+		return JSON.parse(readFileSync(APPLY_TABS_PATH, "utf8")) as Record<string, ApplyTabRecord>;
+	} catch {
+		return {};
+	}
+}
+
+export function writeApplyTabs(tabs: Record<string, ApplyTabRecord>): void {
+	mkdirSync(STATE_DIR, { recursive: true });
+	writeFileSync(APPLY_TABS_PATH, JSON.stringify(tabs, null, 2));
+}
+
+function registerApplyTab(record: ApplyTabRecord): void {
+	const tabs = readApplyTabs();
+	tabs[record.job_id] = record;
+	writeApplyTabs(tabs);
+}
+
+/** Is the recorded browser tab still present in the live browser? */
+function liveTabFor(record: ApplyTabRecord | undefined): ApplyTabRecord | null {
+	if (!record) return null;
+	const live = allBrowserTabs().find((b) => b.key === record.browser_key);
+	if (!live) return null;
+	return live.tabs.some((t) => t.id === record.tab_id) ? record : null;
+}
+
+export function applyTabLabel(job: { company?: string | null; title: string }): string {
+	const co = clean(job.company) || "Unknown";
+	return `Apply · ${co} — ${clean(job.title).slice(0, 48)}`;
+}
+
 export interface PreparedApply {
 	ok: boolean;
 	job: {
@@ -142,7 +201,7 @@ export interface PreparedApply {
 		source_url: string | null;
 		status: string;
 	};
-	browser: { key: string; tab: number; created: boolean };
+	browser: { key: string; tab: number; created: boolean; mode: ApplyBrowserMode; reused: boolean; label: string };
 	page: { url: string; title: string };
 	packet_dir: string;
 	resume_pdf: string | null;
@@ -150,7 +209,10 @@ export interface PreparedApply {
 	next: string;
 }
 
-export async function prepareApplication(selector: string): Promise<PreparedApply> {
+export async function prepareApplication(
+	selector: string,
+	opts: { mode?: ApplyBrowserMode } = {},
+): Promise<PreparedApply> {
 	const db = openDb();
 	const job = resolveJob(db, selector);
 	if (!job) {
@@ -161,19 +223,86 @@ export async function prepareApplication(selector: string): Promise<PreparedAppl
 	const url = job.apply_url || job.source_url;
 	if (!url) throw new Error(`Job ${job.id} has no apply_url/source_url.`);
 
-	// 1. Ensure the right-side browser pane and open the application page.
-	const session = await ensureBrowserPane(url);
-	let tabId = session.tabId;
-	if (!session.created) tabId = await navigateTab(session.browserKey, tabId, url);
+	// 1. Open (or reuse) THIS job's own browser tab/pane, so every application stays visible.
+	const mode: ApplyBrowserMode = opts.mode ?? "tab";
+	const label = applyTabLabel(job);
+	const registry = readApplyTabs();
+	const recorded = registry[job.id];
+	const liveRecord = liveTabFor(recorded);
+	let browserKey: string;
+	let tabId: number;
+	let created = false;
+	let reused = false;
+	let paneBlock: string | null = recorded?.pane_block ?? null;
+	let finalMode = mode;
+
+	if (mode === "reuse") {
+		const session = await ensureBrowserPane(url);
+		browserKey = session.browserKey;
+		tabId = session.tabId;
+		if (!session.created) tabId = await navigateTab(browserKey, tabId, url);
+		created = session.created;
+		finalMode = "reuse";
+	} else if (liveRecord && liveRecord.mode !== "reuse") {
+		// Same job re-opened: focus its existing tab instead of creating another.
+		browserKey = liveRecord.browser_key;
+		tabId = await navigateTab(browserKey, liveRecord.tab_id, url);
+		paneBlock = liveRecord.pane_block ?? null;
+		finalMode = liveRecord.mode;
+		reused = true;
+	} else if (mode === "pane") {
+		const pane = await openBrowserPaneForJob(url, label);
+		browserKey = pane.browserKey;
+		tabId = pane.tabId;
+		paneBlock = pane.blockId ?? null;
+		created = true;
+		finalMode = "pane";
+	} else {
+		// Default: one new tab per job inside the right-side browser pane.
+		const session = await ensureBrowserPane("about:blank");
+		browserKey = session.browserKey;
+		if (session.created) {
+			tabId = await navigateTab(browserKey, session.tabId, url);
+			created = true;
+		} else {
+			tabId = await openTabInBrowser(browserKey, url);
+			created = true;
+		}
+		finalMode = "tab";
+	}
+
+	const nowStamp = nowIso();
+	registerApplyTab({
+		job_id: job.id,
+		company: job.company,
+		title: job.title,
+		url,
+		browser_key: browserKey,
+		tab_id: tabId,
+		pane_block: paneBlock,
+		mode: finalMode,
+		created_at: recorded?.created_at ?? nowStamp,
+		updated_at: nowStamp,
+	});
+	upsertApplication(db, {
+		job_id: job.id,
+		status: "prepared",
+		url,
+		browser_key: browserKey,
+		browser_tab: tabId,
+		browser_pane: paneBlock,
+	});
+
 	await sleep(1200);
-	await waitForPageReady(session.browserKey, tabId);
-	const page = currentTabInfo(session.browserKey, tabId) ?? { url, title: "" };
+	await waitForPageReady(browserKey, tabId);
+	const page = currentTabInfo(browserKey, tabId) ?? { url, title: "" };
+	labelTab(browserKey, tabId, label);
 
 	// For a link the user pasted (or a job with no stored description), read the visible page text as the JD.
 	let pageText = "";
 	try {
 		pageText = String(
-			evalJson<string>(session.browserKey, tabId, "JSON.stringify((document.body.innerText||'').slice(0, 12000))"),
+			evalJson<string>(browserKey, tabId, "JSON.stringify((document.body.innerText||'').slice(0, 12000))"),
 		).trim();
 	} catch {
 		pageText = "";
@@ -239,13 +368,13 @@ export async function prepareApplication(selector: string): Promise<PreparedAppl
 			source_url: job.source_url,
 			status: "prepared",
 		},
-		browser: { key: session.browserKey, tab: tabId, created: session.created },
+		browser: { key: browserKey, tab: tabId, created, mode: finalMode, reused, label },
 		page,
 		packet_dir: packetDir,
 		resume_pdf: resumePdf,
 		jd_file: jdPath,
 		next:
-			`Use terminal-browser action --browser ${session.browserKey} --tab ${tabId} -- snapshot to inspect the page. ` +
+			`Use terminal-browser action --browser ${browserKey} --tab ${tabId} -- snapshot to inspect the page. ` +
 			`Fill using config/profile.json + resume/master.json, upload ${resumePdf ?? "resume/resume.pdf"}, submit, then run: ` +
 			`bun src/cli.ts record ${job.id} --confirmation "<confirmation text or url>"`,
 	};

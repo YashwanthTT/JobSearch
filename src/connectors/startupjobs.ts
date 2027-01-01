@@ -1,6 +1,6 @@
 import {
 	browserPageInfo,
-	ensureBrowserPane,
+	acquireScrapeTab,
 	evalJson,
 	markBrowserDone,
 	navigateTab,
@@ -39,7 +39,7 @@ export async function scrapeStartupJobs(source: any): Promise<RawJob[]> {
 	const baseUrl: string = source.url ?? "https://startup.jobs/internships";
 	const maxPages = Number(source.max_pages ?? 3);
 	const waitMs = Number(source.wait_ms ?? 2500);
-	const session = await ensureBrowserPane(baseUrl);
+	const session = await acquireScrapeTab("startupjobs", "about:blank");
 	let tabId = session.tabId;
 	const out: RawJob[] = [];
 	const seen = new Set<string>();
@@ -91,7 +91,7 @@ export async function scrapeStartupJobs(source: any): Promise<RawJob[]> {
 				});
 			}
 			if (!fresh) break;
-			if (page < maxPages) await sleep(1200);
+			if (page < maxPages) await sleep(500);
 		}
 	} finally {
 		markBrowserDone(session.browserKey);

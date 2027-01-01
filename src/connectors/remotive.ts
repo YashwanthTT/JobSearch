@@ -2,16 +2,21 @@ import { fetchJson, sleep } from "../lib/http";
 import { clean, htmlToText } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
-/** Remotive public API (JSON) — remote jobs worldwide; queried with a few search terms. */
+/**
+ * Remotive public API (JSON) — remote jobs worldwide.
+ * Remotive's terms block >2 requests/min (and advise ~4/day), so by default we make ONE request
+ * without server-side search and filter client-side. Passing `queries` still enables per-query calls.
+ */
 export async function scrapeRemotive(source: any): Promise<RawJob[]> {
-	const endpointTemplate: string = source.endpoint ?? "https://remotive.com/api/remote-jobs?search={query}";
-	const queries: string[] = source.queries ?? ["intern", "junior software", "software engineer", "data analyst", "machine learning"];
-	const rateLimitMs = Number(source.rate_limit_ms ?? 300);
+	const endpointTemplate: string = source.endpoint ?? "https://remotive.com/api/remote-jobs?limit=100";
+	const queries: (string | null)[] =
+		Array.isArray(source.queries) && source.queries.length ? source.queries : [null];
+	const rateLimitMs = Number(source.rate_limit_ms ?? 2000);
 	const seen = new Set<string>();
 	const out: RawJob[] = [];
 
 	for (const query of queries) {
-		const url = endpointTemplate.replace("{query}", encodeURIComponent(query));
+		const url = query == null ? endpointTemplate : endpointTemplate.replace("{query}", encodeURIComponent(query));
 		try {
 			const data = await fetchJson<any>(url, { timeoutMs: 30_000 });
 			const items: any[] = data?.jobs ?? [];

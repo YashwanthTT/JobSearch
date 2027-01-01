@@ -1,6 +1,6 @@
 import {
 	browserPageInfo,
-	ensureBrowserPane,
+	acquireScrapeTab,
 	evalJson,
 	markBrowserDone,
 	navigateTab,
@@ -75,7 +75,7 @@ function mapYcCard(card: any): RawJob | null {
 export async function scrapeYc(source: any): Promise<RawJob[]> {
 	const urls: string[] = source.urls ?? ["https://www.workatastartup.com/jobs"];
 	const waitMs = Number(source.wait_ms ?? 2500);
-	const session = await ensureBrowserPane("https://www.workatastartup.com/jobs");
+	const session = await acquireScrapeTab("yc", "about:blank");
 	let tabId = session.tabId;
 	const out: RawJob[] = [];
 	const seen = new Set<string>();
@@ -102,7 +102,7 @@ export async function scrapeYc(source: any): Promise<RawJob[]> {
 					out.push(mapped);
 				}
 			}
-			await sleep(1200);
+			await sleep(500);
 		}
 	} finally {
 		markBrowserDone(session.browserKey);

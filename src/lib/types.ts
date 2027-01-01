@@ -48,6 +48,7 @@ export interface JobRow {
 	posted_date: string | null;
 	deadline: string | null;
 	description: string | null;
+	content_hash?: string | null;
 	raw_json: string | null;
 	first_seen: string;
 	last_seen: string;
@@ -68,6 +69,9 @@ export interface RunStats {
 	fetched: number;
 	inserted: number;
 	updated: number;
+	unchanged?: number;
+	filtered?: number;
+	stale?: number;
 	error?: string;
 	duration_ms?: number;
 }

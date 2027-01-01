@@ -1,5 +1,6 @@
 import { fetchText, sleep } from "../lib/http";
 import { clean, htmlToText } from "../lib/text";
+import { mapLimit } from "../lib/util";
 import type { RawJob } from "../lib/types";
 
 function firstMatch(seg: string, re: RegExp): string {
@@ -85,14 +86,14 @@ export async function scrapeFreshersworld(source: any): Promise<RawJob[]> {
 	const urls: string[] = source.category_urls ?? [];
 	const rateLimitMs = Number(source.rate_limit_ms ?? 500);
 	const out: RawJob[] = [];
-	for (const url of urls) {
+	await mapLimit(urls, 3, async (url) => {
 		try {
 			const html = await fetchText(url, { timeoutMs: 35_000 });
 			out.push(...parsePage(html, url));
 		} catch (err) {
 			console.error(`  [freshersworld] ${url}: ${err instanceof Error ? err.message : String(err)}`);
 		}
-		await sleep(rateLimitMs);
-	}
+		await sleep(Math.min(rateLimitMs, 300));
+	});
 	return out;
 }

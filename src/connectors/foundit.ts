@@ -1,17 +1,10 @@
-import {
-	browserPageInfo,
-	ensureBrowserPane,
-	evalJson,
-	markBrowserDone,
-	navigateTab,
-	waitForSelector,
-} from "../lib/browser";
+import { acquireScrapeTab, extractPage, markBrowserDone, navigateTab } from "../lib/browser";
 import { sleep } from "../lib/http";
 import { clean } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
 const EXTRACT_JS = `
-JSON.stringify(Array.from(document.querySelectorAll('.cardContainer')).map(card => {
+Array.from(document.querySelectorAll('.cardContainer')).map(card => {
   const tex = (el) => el ? (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   const details = Array.from(card.querySelectorAll('.details')).map(tex).filter(Boolean);
   const locEl = card.querySelector('.details.location');
@@ -30,7 +23,7 @@ JSON.stringify(Array.from(document.querySelectorAll('.cardContainer')).map(card 
     url: ext,
     text: tex(card).slice(0, 600)
   };
-}))
+})
 `;
 
 function blockedReason(title: string, url: string, body: string): string | null {
@@ -80,7 +73,7 @@ export async function scrapeFoundit(source: any): Promise<RawJob[]> {
 	const location: string = source.location ?? "Bengaluru";
 	const maxPages = Number(source.max_pages ?? 1);
 	const waitMs = Number(source.wait_ms ?? 2500);
-	const session = await ensureBrowserPane("https://www.foundit.in/");
+	const session = await acquireScrapeTab("foundit", "https://www.foundit.in/");
 	let tabId = session.tabId;
 	const out: RawJob[] = [];
 
@@ -96,19 +89,17 @@ export async function scrapeFoundit(source: any): Promise<RawJob[]> {
 					console.error(`  [foundit] navigation failed for "${query}" page ${page}: ${err instanceof Error ? err.message : String(err)}`);
 					break;
 				}
-				const count = await waitForSelector(session.browserKey, tabId, ".cardContainer", waitMs);
-				const info = browserPageInfo(session.browserKey, tabId);
-				const blocked = blockedReason(info.title, info.url, info.body);
-				if (blocked) throw new Error(`Foundit stopped: ${blocked} detected (${info.url || url})`);
-				if (!count) break;
-
-				const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-				if (!Array.isArray(cards) || !cards.length) break;
+				const extracted = await extractPage<any>(session.browserKey, tabId, EXTRACT_JS, Math.min(waitMs, 1800));
+				const blocked = blockedReason(extracted.title, extracted.url, extracted.body);
+				if (blocked) throw new Error(`Foundit stopped: ${blocked} detected (${extracted.url || url})`);
+				const cards = extracted.cards;
+				if (!cards.length) break;
 				for (const card of cards) {
 					const mapped = mapCard(card, query, location);
 					if (mapped) out.push(mapped);
 				}
-				if (page < maxPages) await sleep(1200);
+				if (page === 1 && cards.length < 5) break;
+				if (page < maxPages) await sleep(500);
 			}
 		}
 	} finally {

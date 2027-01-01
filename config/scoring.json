@@ -14,6 +14,21 @@
     "require_verified_stipend": true
   },
   "max_submissions_per_day": 5,
+  "staleness": {
+    "stale_after_days": 14
+  },
+  "ingest": {
+    "only_internships": true
+  },
+  "storage": {
+    "raw_retention_days": 14,
+    "keep_latest_raw_runs": 3,
+    "max_raw_runs": 10
+  },
+  "digest": {
+    "max_items": 10,
+    "resurface_on_score_gain": 8
+  },
   "freshness": {
     "full_days": 7,
     "zero_days": 60
@@ -135,7 +150,59 @@
       "graduate trainee",
       "graduate engineer",
       "trainee",
-      "fresher"
+      "fresher",
+      "cyber security",
+      "cybersecurity",
+      "information security",
+      "application security",
+      "network security",
+      "security engineer",
+      "security analyst",
+      "cloud security",
+      "devsecops",
+      "secops",
+      "penetration",
+      "pentest",
+      "vulnerability",
+      "devops engineer",
+      "cloud engineer",
+      "platform engineer",
+      "site reliability engineer",
+      "sre engineer",
+      "mlops",
+      "dataops",
+      "kubernetes",
+      "k8s",
+      "terraform",
+      "docker",
+      "aws",
+      "azure",
+      "gcp",
+      "linux",
+      "ci/cd",
+      "ai engineer",
+      "ml engineer",
+      "machine learning engineer",
+      "data science",
+      "data scientist",
+      "data analyst",
+      "full stack developer",
+      "full-stack developer",
+      "frontend developer",
+      "front end developer",
+      "backend developer",
+      "back end developer",
+      "software test",
+      "software tester",
+      "qa engineer",
+      "qa analyst",
+      "test automation",
+      "sdet",
+      "mobile app",
+      "app developer",
+      "android developer",
+      "ios developer",
+      "flutter developer"
     ],
     "weak_keywords": [
       "trainee",
@@ -221,17 +288,17 @@
     "unknown_score": 0.5
   },
   "source_confidence": {
-    "greenhouse": 1.0,
-    "lever": 1.0,
-    "ashby": 1.0,
-    "smartrecruiters": 1.0,
-    "workable": 1.0,
+    "greenhouse": 1,
+    "lever": 1,
+    "ashby": 1,
+    "smartrecruiters": 1,
+    "workable": 1,
     "applynest": 0.9,
     "internshala": 0.75,
     "unstop": 0.65,
     "naukri": 0.7,
     "manual": 0.5,
-    "yc": 1.0,
+    "yc": 1,
     "wellfound": 0.9,
     "instahyre": 0.85,
     "startupjobs": 0.8
@@ -268,7 +335,7 @@
       "typing\\s+job",
       "franchise\\s+opportunity",
       "easy\\s+money",
-      "earn\\s+(?:up\\s+to\\s+)?\u20b9?\\d+[k,]*\\s*/?\\s*(?:day|week)"
+      "earn\\s+(?:up\\s+to\\s+)?₹?\\d+[k,]*\\s*/?\\s*(?:day|week)"
     ],
     "notes": "Hard-skips listings that read like fee/deposit/WhatsApp-Telegram scams. Tune patterns in config/scoring.json."
   }

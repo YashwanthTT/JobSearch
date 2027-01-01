@@ -1,18 +1,10 @@
-import {
-	browserPageInfo,
-	ensureBrowserPane,
-	evalJson,
-	markBrowserDone,
-	navigateTab,
-	waitForSelector,
-	type BrowserSession,
-} from "../lib/browser";
+import { acquireScrapeTab, extractPage, markBrowserDone, navigateTab, type BrowserSession } from "../lib/browser";
 import { sleep } from "../lib/http";
 import { clean, uniqueStrings } from "../lib/text";
 import type { RawJob } from "../lib/types";
 
 const EXTRACT_JS = `
-JSON.stringify(Array.from(document.querySelectorAll('div.job_seen_beacon')).map(card => {
+Array.from(document.querySelectorAll('div.job_seen_beacon')).map(card => {
   const txt = (sel) => {
     const el = card.querySelector(sel);
     return el ? (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim() : '';
@@ -28,7 +20,7 @@ JSON.stringify(Array.from(document.querySelectorAll('div.job_seen_beacon')).map(
     salary: txt('[data-testid="attribute_snippet_testid"]') || txt('.salary-snippet-container'),
     snippet: (card.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 700)
   };
-}))
+})
 `;
 
 function blockedReason(title: string, url: string, body: string): string | null {
@@ -72,7 +64,7 @@ export async function scrapeIndeed(source: any): Promise<RawJob[]> {
 	const location: string = source.location ?? "Bengaluru, Karnataka";
 	const maxPages = Number(source.max_pages ?? 2);
 	const waitMs = Number(source.wait_ms ?? 2500);
-	const session = await ensureBrowserPane("https://in.indeed.com/");
+	const session = await acquireScrapeTab("indeed", "https://in.indeed.com/");
 	let tabId = session.tabId;
 	const out: RawJob[] = [];
 
@@ -89,19 +81,17 @@ export async function scrapeIndeed(source: any): Promise<RawJob[]> {
 					console.error(`  [indeed] navigation failed for "${query}" page ${page}: ${err instanceof Error ? err.message : String(err)}`);
 					break;
 				}
-				const count = await waitForSelector(session.browserKey, tabId, "div.job_seen_beacon", waitMs);
-				const info = browserPageInfo(session.browserKey, tabId);
-				const blocked = blockedReason(info.title, info.url, info.body);
-				if (blocked) throw new Error(`Indeed stopped: ${blocked} detected (${info.url || url})`);
-				if (!count) break;
-
-				const cards = evalJson<any[]>(session.browserKey, tabId, EXTRACT_JS);
-				if (!Array.isArray(cards) || !cards.length) break;
+				const extracted = await extractPage<any>(session.browserKey, tabId, EXTRACT_JS, Math.min(waitMs, 1800));
+				const blocked = blockedReason(extracted.title, extracted.url, extracted.body);
+				if (blocked) throw new Error(`Indeed stopped: ${blocked} detected (${extracted.url || url})`);
+				const cards = extracted.cards;
+				if (!cards.length) break;
 				for (const card of cards) {
 					const mapped = mapIndeedCard(card);
 					if (mapped) out.push(mapped);
 				}
-				if (page < maxPages) await sleep(1200);
+				if (page === 1 && cards.length < 5) break;
+				if (page < maxPages) await sleep(500);
 			}
 		}
 	} finally {
